@@ -4,6 +4,8 @@ import type { StateResponse } from '../../shared/types';
 import { MashupReels, SceneImage, SceneWheel, stageOf, TimeBar, useFrameNow } from '../components/show';
 import { Countdown, Leaderboard, Notice, ScoreBreakdown, Shell, StatusPill, Wordmark } from '../components/ui';
 import { api, kb, prepareImage, useEventState, type PreparedImage } from '../lib';
+import { MemoriesPanel, useMemories } from '../components/memories';
+import { PassView, TeamSelfie, useTeamProfile } from '../components/pass';
 
 export function Play() {
   const code = (useParams().code ?? '').toUpperCase();
@@ -14,6 +16,11 @@ export function Play() {
   const now = useFrameNow(offset, animating);
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(t); }, []);
+  const { profile, reload } = useTeamProfile(code, !!state?.me);
+  const [view, setView] = useState<'game' | 'pass'>('game');
+  const [skipSelfie, setSkipSelfie] = useState(false);
+  const finished = !!state && (state.event.phase === 'final' || state.event.phase === 'closed');
+  const { m: memories, err: memoriesErr } = useMemories(finished ? profile?.memoryKey : null);
 
   useEffect(() => { if (state && !state.me) nav(`/e/${code}`, { replace: true }); }, [state, code, nav]);
   if (!state?.me) return <Shell><Wordmark size="sm" /><div className="mt-16"><Notice kind={error ? 'error' : 'info'}>{error ?? 'Loading…'}</Notice></div></Shell>;
@@ -23,13 +30,28 @@ export function Play() {
   const phase = mystery ? ('mystery' as const) : event.phase;
   const clockNow = Date.now() + offset;
   const st = round ? stageOf(round, animating ? now : clockNow) : null;
+  const header = (
+    <header className="flex items-center justify-between gap-3">
+      <Wordmark size="sm" />
+      <span className="text-sm text-muted truncate">{me.teamNo ? `Team ${me.teamNo}` : ''}{me.named && me.teamNo ? `, ${me.name}` : !me.teamNo ? me.name : ''}</span>
+    </header>
+  );
+
+  // registration step 2: team selfie → pass (skippable only once the game is under way, so nobody is locked out)
+  if (me.named && !me.hasSelfie && !skipSelfie && !finished) return (
+    <Shell>{header}
+      <TeamSelfie code={code} teamName={me.name} members={profile ? [profile.leadName, ...profile.members].filter((x): x is string => !!x) : []}
+        canSkip={event.phase !== 'lobby'} onSkip={() => setSkipSelfie(true)}
+        onDone={async () => { await Promise.all([refresh(), reload()]); setView('pass'); }} />
+    </Shell>
+  );
+  if (view === 'pass' && profile) return (
+    <Shell>{header}<PassView profile={profile} onClose={() => setView('game')} closeLabel={event.phase === 'lobby' ? 'Enter the lobby' : 'Back to the game'} /></Shell>
+  );
 
   return (
     <Shell>
-      <header className="flex items-center justify-between gap-3">
-        <Wordmark size="sm" />
-        <span className="text-sm text-muted truncate">{me.teamNo ? `Team ${me.teamNo}` : ''}{me.named && me.teamNo ? `, ${me.name}` : !me.teamNo ? me.name : ''}</span>
-      </header>
+      {header}
       {error && <div className="mt-3"><Notice kind="error">{error}</Notice></div>}
 
       {!me.named && <NameTeam code={code} teamNo={me.teamNo} onDone={refresh} />}
@@ -57,6 +79,7 @@ export function Play() {
               <li key={i} className="grid grid-cols-[2rem_1fr] gap-2"><span className="display font-extrabold text-sub-g">{i + 1}</span><span>{t}</span></li>
             ))}
           </ol>
+          {profile && <button className="btn btn-ghost mt-2" onClick={() => setView('pass')}>View our team pass</button>}
         </section>
       )}
 
@@ -119,6 +142,7 @@ export function Play() {
         <section className="mt-10 grid gap-6">
           <div><p className="text-muted">Final place</p><p className="display text-9xl font-extrabold rgb-split">#{me.rank ?? '–'}</p><p className="text-xl">{me.total.toFixed(0)} points</p></div>
           <Leaderboard rows={state.leaderboard} highlight={me.teamId} limit={10} showRounds={false} />
+          {memories?.ready ? <MemoriesPanel m={memories} /> : <Notice kind={memoriesErr ? 'error' : 'info'}>{memoriesErr ?? 'Preparing your memories…'}</Notice>}
           <Link to={`/e/${code}/gallery`} className="btn btn-ghost">Open the Pixel Gallery</Link>
         </section>
       )}

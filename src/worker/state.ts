@@ -41,7 +41,7 @@ export async function loadEventHead(ctx: AppContext, code: string, v: Viewer) {
   return rows[0] ?? null;
 }
 
-const LEADERBOARD_SQL = `
+export const LEADERBOARD_SQL = `
   SELECT t.id AS team_id, t.name,
          sum(s.score_total) FILTER (WHERE r.round_no=1)::float AS r1,
          sum(s.score_total) FILTER (WHERE r.round_no=2)::float AS r2,
@@ -90,7 +90,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     { text: phase === 'lobby'
       ? `SELECT team_no, name, joined_at IS NOT NULL AS joined FROM teams WHERE event_id=$1 AND NOT disabled ORDER BY team_no NULLS LAST, created_at`
       : `SELECT 1 WHERE false AND $1::uuid IS NOT NULL`, params: [head.id] },
-    { text: `SELECT t.name, t.team_no, t.named, s.id, s.round_id, r.round_no, r.revealed_at IS NOT NULL AS revealed, s.status,
+    { text: `SELECT t.name, t.team_no, t.named, t.selfie_image_id, s.id, s.round_id, r.round_no, r.revealed_at IS NOT NULL AS revealed, s.status,
                     s.thumb_image_id, s.score_total, s.submitted_at, er.criteria, er.feedback
              FROM teams t
              LEFT JOIN submissions s ON s.team_id=t.id AND s.status<>'superseded'
@@ -130,7 +130,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     const m = meRows[0];
     const mine = board.find((b) => b.teamId === head.my_team_id);
     body.me = {
-      teamId: head.my_team_id, name: m.name, teamNo: m.team_no, named: m.named,
+      teamId: head.my_team_id, name: m.name, teamNo: m.team_no, named: m.named, hasSelfie: !!m.selfie_image_id,
       total: mine?.total ?? 0, rank: anyRevealed ? mine?.rank ?? null : null,
       current: m.id ? {
         id: m.id, turnId: m.round_id, roundNo: m.round_no,

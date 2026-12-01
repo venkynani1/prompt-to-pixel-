@@ -173,3 +173,18 @@ export async function prepareImage(file: File, targetBytes = 480_000): Promise<P
 }
 
 export function kb(n: number) { return `${Math.round(n / 1000)} KB`; }
+
+/** Team selfie for the event pass: oriented, max 1280 px, ~350 KB. */
+export async function prepareSelfie(file: File): Promise<{ blob: Blob; previewUrl: string }> {
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic)$/i.test(file.name)) throw new Error('Choose a photo');
+  let bmp: ImageBitmap;
+  try { bmp = await loadBitmap(file); } catch { throw new Error('Could not read that photo. Try taking it again, or pick a JPEG/PNG.'); }
+  let side = 1280, q = 0.85, blob: Blob;
+  for (;;) {
+    blob = await encode(canvasFor(bmp, side), q);
+    if (blob.size <= 380_000 || side <= 640) break;
+    if (q > 0.7) q -= 0.08; else { side = Math.round(side * 0.8); q = 0.82; }
+  }
+  bmp.close();
+  return { blob, previewUrl: URL.createObjectURL(blob) };
+}

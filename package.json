@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
-  "description": "Prompt to Pixel \u2014 two-round AI image challenge, fully hosted on Cloudflare Workers + Neon free tiers.",
+  "description": "Prompt to Pixel — two-round AI image challenge, fully hosted on Cloudflare Workers + Neon free tiers.",
   "scripts": {
     "dev:client": "vite",
     "dev": "vite build && wrangler dev",
@@ -25,6 +25,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",
     "aws4fetch": "^1.0.20",
+    "fflate": "^0.8.2",
     "hono": "^4.13.22",
     "motion": "^14.14.0",
     "qrcode": "^1.5.4",

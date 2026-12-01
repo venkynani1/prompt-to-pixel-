@@ -4,7 +4,7 @@ import { base64ToBytes, bytesToBase64 } from './db';
 import type { Env } from './env';
 import { sha256Hex } from './crypto';
 
-export type ImageKind = 'reference' | 'submission' | 'judge' | 'thumb' | 'composite' | 'calibration';
+export type ImageKind = 'reference' | 'submission' | 'judge' | 'thumb' | 'composite' | 'calibration' | 'selfie';
 export type ContentType = 'image/webp' | 'image/jpeg' | 'image/png';
 
 export interface StoredImage { bytes: Uint8Array; contentType: ContentType }

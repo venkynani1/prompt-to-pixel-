@@ -3,13 +3,14 @@
 Everything happens in your browser. No codes, no tokens.
 
 ## Before the day (5 minutes)
-1. Open **`/host`** on the app link → **Set up your game**: event name, a host password, number of team numbers (e.g. 20) → **Create game**.
+1. Open the app link (it lands on **`/host`**) → **Create a new event**: event name + number of teams (e.g. 20) → **Create event**. No password to type. If another game is still running, confirm that you want to replace it (its results and memories are kept).
+   - The host password is **1234567890** for every event. You only need it to open a running game's console on another device (**Open its console** on the same page).
 2. Optional: **Settings** → timings (scene shown 8 s, Round 1 recreate 4.5 min, Round 2 poster 6 min) and uploads per spin (2).
 
 ## On the day
 | You click | Big screen | Phones |
 |---|---|---|
-| **Open big screen** (put it on the projector) | QR code + team numbers that light up as teams take them | Scan → tap a free team number → team name + make up a 4-digit PIN. Teammates tap the same number and enter that PIN |
+| **Open big screen** (put it on the projector) | QR code + team numbers that light up as teams take them | ONE person per team scans → registers (team name, their name, teammates' names, college, a 4-digit PIN) → gets the next free team number → takes or uploads a **team selfie** → gets the **team event pass** (downloadable). Teammates don't need to log in. The PIN is only for logging back in on another phone |
 | **Start Round 1: spin the wheel** | "Get ready" (3 s) → wheel spins (6 s) → the scene shows for 8 s → hidden → countdown | Same scene + "Memorise it!", then the countdown and **Drop image** |
 | *(automatic)* | Count of teams who dropped an image | Each image is judged by the AI the moment it's dropped |
 | Time runs out (or **End now**) | "The judge is looking" + progress | Their status |
@@ -36,6 +37,14 @@ Scores add up across every spin and every Mystery round. Round 2 breaks ties.
 ## If something goes wrong
 - **Needs your attention** appears at the top of the console only when needed: an image that is the original scene itself, two teams with the same file, text aimed at the AI, or a failed judgement → **Approve**, **Reject** or **Retry judging**.
 - A team forgot its PIN → its card in **Teams** → **Forgot PIN?** → tell them the new PIN shown on the card.
-- More teams than numbers → **Teams** → set the total → **Add team numbers**.
+- More teams than numbers → nothing to do: a registering team gets the next number automatically (or **Teams** → set the total → **Add team numbers**).
+- Each team card shows the people in the team and a link to its selfie.
+
+## After the final standings: memories
+- On the registered phone the team sees **Your memories**:
+  - **Download memories** — a ZIP with the team event pass, a final scorecard, and a folder per spin with the original scene, the team's image, a score card with the judge's remarks and their prompt, plus the team selfie and the LinkedIn post.
+  - **Share memories with teammates** — a QR code (and link) that opens the same memories on any phone, no login.
+  - **Copy LinkedIn post** — the NEXUS 2026 post with the event name, team name, final position and a paragraph about the game filled in.
+- Memories unlock only when you show the final standings, and stay available after you start a new event.
 - The AI allowance runs low → **Settings** shows how many images are left today; images are never lost, they wait and are judged after 05:30 IST.
 - New group, fresh start → **Settings → Start a fresh game**.

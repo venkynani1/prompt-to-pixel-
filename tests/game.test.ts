@@ -9,7 +9,7 @@ type H = Awaited<ReturnType<typeof makeHarness>>;
 /** Host creates the event from the browser: name + password only. */
 async function startShow(h: H, teams = 3) {
   const host = h.client();
-  const st = await host.json('/api/host/start', { method: 'POST', json: { name: 'Hexaware Prompt to Pixel', password: 'secret-host', teams } });
+  const st = await host.json('/api/host/start', { method: 'POST', json: { name: 'Hexaware Prompt to Pixel', teams } });
   expect(st.status).toBe(200);
   const code = st.body.code as string;
   const ov = await host.json(`/api/events/${code}/host/overview`);
@@ -36,8 +36,11 @@ describe('the show: QR join → spins → auto judging → reveal → final', ()
     expect(pins).toHaveLength(3);
     expect((await h.client().json(`/api/events/${code}/slots`)).body.slots.map((x: any) => x.taken)).toEqual([false, false, false]);
 
-    expect((await h.client().json('/api/host/start', { method: 'POST', json: { name: 'x1', password: 'whatever1' } })).status).toBe(401);
-    expect((await h.client().json('/api/host/login', { method: 'POST', json: { password: 'secret-host' } })).status).toBe(200);
+    // another browser must confirm before replacing the running game; every event uses the fixed host password
+    const other = await h.client().json('/api/host/start', { method: 'POST', json: { name: 'x1' } });
+    expect(other.status).toBe(409);
+    expect(other.body.needsConfirm).toBe(true);
+    expect((await h.client().json('/api/host/login', { method: 'POST', json: { password: '1234567890' } })).status).toBe(200);
     expect((await h.client().json('/api/active')).body.code).toBe(code);
 
     const a = await joinAs(h, code, 1, pins[0].pin, 'Pixel Pirates');

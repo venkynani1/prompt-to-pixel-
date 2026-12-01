@@ -46,10 +46,10 @@ export function Projector() {
             <div className="grid lg:grid-cols-[auto_1fr] items-center gap-[5vw]">
               <div className="grid justify-items-center gap-4">
                 {qr && <img src={qr} alt={`QR code to join: ${joinUrl}`} className="w-[min(30vw,480px)] rounded-3xl" />}
-                <p className="text-2xl text-muted">Scan, pick a free team number, make up a PIN</p>
+                <p className="text-2xl text-muted">One person per team: scan, register, take a team selfie</p>
               </div>
               <div className="grid gap-6">
-                <h1 className="text-[clamp(3rem,6vw,6rem)] font-extrabold">Join the game</h1>
+                <h1 className="text-[clamp(3rem,6vw,6rem)] font-extrabold">Register your team</h1>
                 <p className="display text-7xl font-extrabold rgb-split tabular-nums">{event.teamCount}<span className="font-body text-3xl font-normal text-muted" style={{ textShadow: 'none' }}> teams in</span></p>
                 <ul className="flex flex-wrap gap-3">
                   {(state.teams ?? []).map((t, i) => (
@@ -111,7 +111,10 @@ export function Projector() {
             </div>
           )}
 
-          {!mystery && (event.phase === 'final' || event.phase === 'closed') && state.leaderboard && <Podium rows={state.leaderboard} />}
+          {!mystery && (event.phase === 'final' || event.phase === 'closed') && state.leaderboard && <>
+            <Podium rows={state.leaderboard} />
+            <p className="mt-6 text-center text-2xl text-muted">Memories are ready: on your team's phone tap <b className="text-paper">Download memories</b>, then <b className="text-paper">Share</b> the QR with your teammates.</p>
+          </>}
         </motion.section>
       </AnimatePresence>
       {error && <Notice kind="error">{error}</Notice>}

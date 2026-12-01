@@ -7,56 +7,77 @@ import { stageOf } from '../components/show';
 import { Notice, Shell, StatusPill, Wordmark } from '../components/ui';
 import { api, ApiError, fmtClock, useEventState, useNow } from '../lib';
 
-// ───────────────────────── login / first-time setup ─────────────────────────
+// ───────────────────────── host landing: create a new event ─────────────────────────
 
-export function HostLogin() {
+/**
+ * The host link opens straight on "Create a new event" — no password to type. Every event uses the same
+ * host password (1234567890); it is only asked for when reopening a running game's console on another device.
+ */
+export function HostHome() {
   const nav = useNavigate();
-  const [status, setStatus] = useState<{ hasEvent: boolean; name: string | null; code: string | null; loggedIn: boolean } | null>(null);
+  const [status, setStatus] = useState<{ hasEvent: boolean; name: string | null; code: string | null; phase: Phase | null; loggedIn: boolean } | null>(null);
+  const [setup, setSetup] = useState({ name: 'Prompt to Pixel', teams: 20 });
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [password, setPassword] = useState('');
-  const [setup, setSetup] = useState({ name: 'Hexaware Prompt to Pixel', password: '', teams: 20 });
+  const [resume, setResume] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api('/api/host/status').then((s) => (s.loggedIn ? nav(`/host/${s.code}`, { replace: true }) : setStatus(s))).catch((e) => setMsg(e.message));
-  }, [nav]);
+  useEffect(() => { api('/api/host/status').then(setStatus).catch((e) => setMsg(e.message)); }, []);
 
-  if (!status) return <Shell><Wordmark size="sm" /><div className="mt-10"><Notice kind={msg ? 'error' : 'info'}>{msg ?? 'Loading…'}</Notice></div></Shell>;
+  async function create(replace: boolean) {
+    setBusy(true); setMsg(null);
+    try { const r = await api('/api/host/start', { method: 'POST', json: { ...setup, replace } }); nav(`/host/${r.code}`); }
+    catch (err) {
+      if (err instanceof ApiError && err.status === 409) setConfirm(err.message); else setMsg((err as Error).message);
+    } finally { setBusy(false); }
+  }
 
-  if (!status.hasEvent) return (
-    <Shell>
-      <Wordmark size="sm" />
-      <form className="mt-12 grid gap-5" onSubmit={async (e) => {
-        e.preventDefault(); setBusy(true); setMsg(null);
-        try { const r = await api('/api/host/start', { method: 'POST', json: setup }); nav(`/host/${r.code}`); }
-        catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
-      }}>
-        <h1 className="text-4xl font-extrabold">Set up your game</h1>
-        <label className="grid gap-2"><span className="font-bold">Event name</span><input className="field" value={setup.name} onChange={(e) => setSetup({ ...setup, name: e.target.value })} required /></label>
-        <label className="grid gap-2"><span className="font-bold">Host password</span><input className="field" type="password" value={setup.password} minLength={6} onChange={(e) => setSetup({ ...setup, password: e.target.value })} required />
-          <span className="text-sm text-muted">You'll use this to open this console. At least 6 characters.</span></label>
-        <label className="grid gap-2"><span className="font-bold">How many teams?</span><input className="field" type="number" min={1} max={120} value={setup.teams} onChange={(e) => setSetup({ ...setup, teams: Number(e.target.value) })} />
-          <span className="text-sm text-muted">Teams pick a free number when they scan the QR code and make up their own PIN. You can add more numbers later.</span></label>
-        {msg && <Notice kind="error">{msg}</Notice>}
-        <button className="btn text-lg" disabled={busy || setup.password.length < 6}>{busy ? 'Creating…' : 'Create game'}</button>
-      </form>
-    </Shell>
-  );
-
+  const running = status?.hasEvent && status.phase !== 'final' && status.phase !== 'closed';
   return (
     <Shell>
       <Wordmark size="sm" />
-      <form className="mt-14 grid gap-5" onSubmit={async (e) => {
-        e.preventDefault(); setMsg(null); setBusy(true);
-        try { const r = await api('/api/host/login', { method: 'POST', json: { password } }); nav(`/host/${r.code}`); }
-        catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
-      }}>
-        <p className="text-muted">{status.name}</p>
-        <h1 className="text-4xl font-extrabold">Host console</h1>
-        <label className="grid gap-2"><span className="font-bold">Host password</span><input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
+      <form className="mt-12 grid gap-5" onSubmit={(e) => { e.preventDefault(); create(false); }}>
+        <h1 className="text-5xl font-extrabold">Create a new event</h1>
+        <label className="grid gap-2"><span className="font-bold">Event name</span>
+          <input className="field text-xl" maxLength={80} value={setup.name} onChange={(e) => { setSetup({ ...setup, name: e.target.value }); setConfirm(null); }} required />
+          <span className="text-sm text-muted">Shown on the big screen, the team passes and the LinkedIn post.</span></label>
+        <label className="grid gap-2"><span className="font-bold">How many teams?</span>
+          <input className="field" type="number" min={1} max={120} value={setup.teams} onChange={(e) => setSetup({ ...setup, teams: Number(e.target.value) })} />
+          <span className="text-sm text-muted">One person per team registers by scanning the QR code and gets the next free team number. Extra teams get a number automatically.</span></label>
+        {confirm ? (
+          <div className="grid gap-3 rounded-2xl bg-panel p-4 ring-2 ring-warn">
+            <p>{confirm}</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="btn btn-danger" disabled={busy} onClick={() => create(true)}>{busy ? 'Creating…' : 'Yes, create the new event'}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirm(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : <button className="btn text-lg" disabled={busy || setup.name.trim().length < 2}>{busy ? 'Creating…' : 'Create event'}</button>}
         {msg && <Notice kind="error">{msg}</Notice>}
-        <button className="btn text-lg" disabled={!password || busy}>Open console</button>
       </form>
+
+      {status?.hasEvent && (
+        <section className="mt-12 grid gap-3 rounded-2xl bg-panel p-5">
+          <p className="text-muted">{running ? 'Game in progress' : 'Last game'}</p>
+          <h2 className="text-2xl font-extrabold">{status.name}</h2>
+          {status.loggedIn
+            ? <button className="btn btn-ghost" onClick={() => nav(`/host/${status.code}`)}>Open its console</button>
+            : !resume
+              ? <button className="btn btn-ghost" onClick={() => setResume(true)}>Open its console</button>
+              : (
+                <form className="grid gap-3" onSubmit={async (e) => {
+                  e.preventDefault(); setBusy(true); setMsg(null);
+                  try { const r = await api('/api/host/login', { method: 'POST', json: { password } }); nav(`/host/${r.code}`); }
+                  catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
+                }}>
+                  <label className="grid gap-2"><span className="font-bold">Host password</span>
+                    <input className="field" type="password" inputMode="numeric" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus /></label>
+                  <button className="btn" disabled={!password || busy}>Open console</button>
+                </form>
+              )}
+        </section>
+      )}
     </Shell>
   );
 }
@@ -117,7 +138,7 @@ export function HostDashboard() {
   const secondary: { label: string; run: () => void }[] = [];
   if (phase === 'lobby') {
     title = 'Registration';
-    detail = <>{joined} of {ov.teams.length} team numbers taken. Put the big screen up — teams scan the QR code, pick a free number and make up their own PIN.</>;
+    detail = <>{joined} of {ov.teams.length} teams registered. Put the big screen up — one person per team scans the QR code, registers the team and takes a team selfie.</>;
     primary = { label: 'Start Round 1: spin the wheel', run: () => go('spin1') };
   } else if (st && round) {
     title = round.roundNo === 1 ? `Round 1, scene ${round.seq}` : `Round 2, mashup ${round.seq}`;
@@ -333,6 +354,8 @@ function Teams({ ov, code, act }: { ov: any; code: string; act: Act }) {
           <li key={t.id} className={`rounded-xl p-3 text-sm ${t.joined_at ? 'bg-sub-g/15 ring-1 ring-sub-g' : 'bg-panel-2'} ${t.disabled ? 'opacity-40' : ''}`}>
             <p className="display text-2xl font-extrabold">{t.team_no ?? '–'}</p>
             <p className="font-bold truncate">{t.joined_at ? t.name : 'Free'}</p>
+            {t.joined_at && (t.lead_name || t.members?.length > 0) && <p className="text-muted truncate" title={[t.lead_name, ...(t.members ?? [])].filter(Boolean).join(', ')}>{[t.lead_name, ...(t.members ?? [])].filter(Boolean).join(', ')}</p>}
+            {t.joined_at && (t.selfie_url ? <a href={t.selfie_url} target="_blank" rel="noreferrer" className="underline text-muted">Team selfie</a> : <p className="text-warn">No selfie yet</p>)}
             {t.pin_plain && <p className="text-warn tabular-nums">New PIN {t.pin_plain}</p>}
             {t.joined_at && <button className="underline text-muted" onClick={() => act(() => api(`/api/events/${code}/host/teams/${t.id}/new-pin`, { method: 'POST' }),
               `Team ${t.team_no} has a new PIN — it's shown on its card. Tell the team.`)}>Forgot PIN?</button>}
@@ -351,7 +374,7 @@ function Settings({ ov, code, act }: { ov: any; code: string; act: Act }) {
   const nav = useNavigate();
   const s = ov.settings;
   const [f, setF] = useState({ preview: s.r1_preview_sec, r1min: s.r1_duration_sec / 60, r2min: s.r2_duration_sec / 60, uploads: s.max_submissions_per_round, model: s.judge_model });
-  const [fresh, setFresh] = useState({ name: ov.event.name, password: '', teams: 20, confirm: '' });
+  const [fresh, setFresh] = useState({ name: ov.event.name, teams: 20, confirm: '' });
   const u = ov.usage, used = u.today.ai_neurons ?? 0;
   return (
     <details className="mt-6 rounded-2xl bg-panel p-5">
@@ -376,15 +399,14 @@ function Settings({ ov, code, act }: { ov: any; code: string; act: Act }) {
         </div>
         <form className="grid gap-3 content-start text-sm" onSubmit={(e) => {
           e.preventDefault();
-          act(async () => { const r = await api('/api/host/start', { method: 'POST', json: { name: fresh.name, password: fresh.password, teams: fresh.teams } }); nav(`/host/${r.code}`); }, 'New game created.');
+          act(async () => { const r = await api('/api/host/start', { method: 'POST', json: { name: fresh.name, teams: fresh.teams } }); nav(`/host/${r.code}`); }, 'New game created.');
         }}>
           <h3 className="text-lg font-bold">Start a fresh game</h3>
-          <p className="text-muted">Clears the screen for a new group. The current game's results stay in the database.</p>
+          <p className="text-muted">Clears the screen for a new group. The current game's results and memories stay available. Host password stays 1234567890.</p>
           <input className="field" value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} placeholder="Event name" />
-          <input className="field" type="password" value={fresh.password} onChange={(e) => setFresh({ ...fresh, password: e.target.value })} placeholder="New host password (6+ characters)" />
           <input className="field" type="number" min={1} max={120} value={fresh.teams} onChange={(e) => setFresh({ ...fresh, teams: Number(e.target.value) })} />
           <input className="field" value={fresh.confirm} onChange={(e) => setFresh({ ...fresh, confirm: e.target.value })} placeholder="Type NEW to confirm" />
-          <button className="btn btn-danger" disabled={fresh.confirm !== 'NEW' || fresh.password.length < 6}>Start fresh game</button>
+          <button className="btn btn-danger" disabled={fresh.confirm !== 'NEW' || fresh.name.trim().length < 2}>Start fresh game</button>
         </form>
       </div>
     </details>

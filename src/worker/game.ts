@@ -1,4 +1,5 @@
 import { describeReference, resolveR1Mode } from './ai/judge';
+import { HOST_PASSWORD } from './auth';
 import type { AppContext } from './context';
 import { hammingHex, hashSecret, sha256Hex, toHex } from './crypto';
 import { bumpVersion, refreshLeaderboard } from './evaluation';
@@ -219,7 +220,7 @@ export async function autoClose(ctx: AppContext, eventId: string) {
 
 // ───────────── teams (host-issued numbers + PINs, BID WARS style) ─────────────
 
-const fastHash = async (pin: string) => {
+export const fastHash = async (pin: string) => {
   const salt = toHex(crypto.getRandomValues(new Uint8Array(8)));
   return `sha$${salt}$${await sha256Hex(salt + pin)}`;
 };
@@ -283,15 +284,14 @@ export async function newPinFor(ctx: AppContext, eventId: string, teamId: string
   return pin;
 }
 
-/** Create a brand-new active event (deactivates the previous one). */
-export async function startEvent(ctx: AppContext, name: string, password: string) {
-  if (password.length < 6) throw new HttpError(400, 'Host password must be at least 6 characters');
+/** Create a brand-new active event (deactivates the previous one). Every event uses the fixed host password. */
+export async function startEvent(ctx: AppContext, name: string) {
   const id = crypto.randomUUID();
   const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
   await ctx.db.batch([
     { text: `UPDATE events SET active=false WHERE active` },
     { text: `INSERT INTO events(id,code,name,host_pass_hash,projector_key,active) VALUES($1,$2,$3,$4,$5,true)`,
-      params: [id, code, name.trim().slice(0, 80) || 'Prompt to Pixel', await hashSecret(password, 20000), toHex(crypto.getRandomValues(new Uint8Array(16)))] },
+      params: [id, code, name.trim().slice(0, 80) || 'Prompt to Pixel', await hashSecret(HOST_PASSWORD, 20000), toHex(crypto.getRandomValues(new Uint8Array(16)))] },
     { text: `INSERT INTO host_settings(event_id) VALUES($1)`, params: [id] },
   ]);
   await audit(ctx, id, 'host', 'event_created', { name });

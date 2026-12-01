@@ -75,7 +75,7 @@ export interface StateResponse {
   leaderboard: LeaderRow[] | null;   // revealed scores only
   teams?: { no: number | null; name: string; joined: boolean }[];  // lobby roll-call
   me?: {
-    teamId: string; name: string; teamNo: number | null; named: boolean;
+    teamId: string; name: string; teamNo: number | null; named: boolean; hasSelfie: boolean;
     current: MySubmission | null;       // my entry for the current spin
     total: number; rank: number | null;
   };
