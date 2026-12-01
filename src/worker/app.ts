@@ -16,6 +16,7 @@ import {
 } from './game';
 import { buildState, idx } from './state';
 import { loadMemories, registerTeamProfile, setSelfie, teamProfile } from './team';
+import { addLibraryScene, listLibrary, sceneOf, updateLibraryScene } from './scenes';
 import type { ContentType } from './storage';
 import { todayUsage } from './usage';
 import { PHASE_ORDER, type Phase } from '../shared/types';
@@ -241,7 +242,8 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Not found');
     const [m] = await ctx.db.query<any>(
       `SELECT i.kind, i.event_id, i.sha256, e.projector_key, coalesce(s.team_id, st.id) AS team_id, (r.revealed_at IS NOT NULL) AS revealed,
-              coalesce(owner.memory_key, st.memory_key) AS memory_key
+              coalesce(owner.memory_key, st.memory_key) AS memory_key,
+              EXISTS(SELECT 1 FROM scene_library sl WHERE i.id IN (sl.image_id, sl.thumb_image_id)) AS library_scene
        FROM images i JOIN events e ON e.id=i.event_id
        LEFT JOIN submissions s ON (s.image_id=i.id OR s.thumb_image_id=i.id)
        LEFT JOIN round_configs r ON r.id=s.round_id
@@ -250,7 +252,9 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
        WHERE i.id=$1`, [id]);
     if (!m) throw new HttpError(404, 'Not found');
     const host = await sessionFor(ctx, readCookie(c.req.header('cookie'), HOST_COOKIE), 'host');
-    let allowed = !!host && host.event_id === m.event_id;
+    // Round 1 library photos: shown on every screen once spun, so served to anyone holding the
+    // unguessable URL (the same exposure as the built-in /bank scenes). Judge copies stay private.
+    let allowed = m.library_scene || (!!host && host.event_id === m.event_id);
     const mk = c.req.query('mk');
     if (!allowed && mk && m.memory_key && ['submission', 'thumb', 'selfie'].includes(m.kind)) allowed = safeEqual(mk, m.memory_key);
     if (!allowed && (m.kind === 'submission' || m.kind === 'thumb' || m.kind === 'selfie')) {
@@ -280,7 +284,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     const roundNo = Number(c.req.query('round') ?? 0);
     const rows = await ctx.db.query<any>(
       `SELECT s.id, t.name, s.image_id, s.thumb_image_id, s.score_total, s.prompt_text, er.feedback, er.criteria,
-              r.id AS turn_id, r.round_no, r.seq, r.title, r.bank_item, r.concepts
+              r.id AS turn_id, r.round_no, r.seq, r.title, r.bank_item, r.concepts, r.scene
        FROM submissions s JOIN teams t ON t.id=s.team_id JOIN round_configs r ON r.id=s.round_id
        LEFT JOIN evaluation_results er ON er.submission_id=s.id AND er.is_published
        WHERE r.event_id=$1 AND s.status='scored' AND NOT t.disabled
@@ -291,7 +295,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     return c.json(rows.map((r) => ({
       id: r.id, team: r.name, score: Number(r.score_total), prompt: r.prompt_text, feedback: r.feedback, criteria: r.criteria,
       imageUrl: `/api/img/${r.image_id}${q}`, thumbUrl: `/api/img/${r.thumb_image_id}${q}`,
-      turnId: r.turn_id, roundNo: r.round_no, seq: r.seq, title: r.title, sceneId: r.bank_item, concepts: r.concepts ?? [],
+      turnId: r.turn_id, roundNo: r.round_no, seq: r.seq, title: r.title, sceneId: r.bank_item, sceneUrl: sceneOf(r)?.full ?? null, concepts: r.concepts ?? [],
     })));
   });
 
@@ -451,6 +455,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       request_daily_cap: z.number().int().min(1000).max(100000).optional(),
       max_submissions_per_round: z.number().int().min(1).max(5).optional(),
       host_judges_next: z.boolean().optional(),
+      r1_builtin_scenes: z.boolean().optional(),
       r1_preview_sec: z.number().int().min(3).max(30).optional(),
       r1_duration_sec: z.number().int().min(60).max(1800).optional(),
       r2_duration_sec: z.number().int().min(60).max(1800).optional(),
@@ -462,6 +467,31 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       `UPDATE host_settings SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE event_id=$1`,
       [e.id, ...keys.map((k) => b[k])]);
     await audit(ctx, e.id, 'host', 'settings', b);
+    return c.json({ ok: true });
+  });
+
+  // ───────────── the host's Round 1 photos (shared by every event) ─────────────
+  app.get('/events/:code/host/scenes', async (c) => {
+    const e = await requireHost(c);
+    return c.json(await listLibrary(c.get('ctx'), e.id));
+  });
+  app.post('/events/:code/host/scenes', async (c) => {
+    const e = await requireHost(c);
+    if (Number(c.req.header('content-length') ?? 0) > 2_000_000) throw new HttpError(413, 'Upload too large');
+    const form = await c.req.formData();
+    const full = await readImage(form.get('full'), 'Full');
+    const judge = await readImage(form.get('judge'), 'Judge');
+    const thumb = await readImage(form.get('thumb'), 'Thumbnail');
+    return c.json(await addLibraryScene(c.get('ctx'), e.id, String(form.get('title') ?? ''), {
+      full: { ...full, width: Number(form.get('width')) || undefined, height: Number(form.get('height')) || undefined }, judge, thumb,
+    }));
+  });
+  app.patch('/events/:code/host/scenes/:id', async (c) => {
+    const e = await requireHost(c);
+    const id = c.req.param('id');
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Photo not found');
+    const b = await body(c, z.object({ title: z.string().max(80).optional(), active: z.boolean().optional() }));
+    await updateLibraryScene(c.get('ctx'), e.id, id, b);
     return c.json({ ok: true });
   });
 

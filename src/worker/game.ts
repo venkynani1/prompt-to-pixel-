@@ -5,7 +5,8 @@ import { hammingHex, hashSecret, sha256Hex, toHex } from './crypto';
 import { bumpVersion, refreshLeaderboard } from './evaluation';
 import { QuotaError, type ContentType } from './storage';
 import { addUsage } from './usage';
-import { MASHUP_REELS, ROUND1_SCENES, sceneUrl } from '../shared/bank';
+import { MASHUP_REELS, sceneUrl } from '../shared/bank';
+import { scenePool, wheelFor } from './scenes';
 import type { Phase } from '../shared/types';
 
 export class HttpError extends Error {
@@ -46,15 +47,22 @@ export async function spin(ctx: AppContext, event: { id: string; phase: Phase },
   const id = crypto.randomUUID();
   let title: string, brief: string, bankItem: string | null = null, concepts: string[] = [];
   let refId: string | null = null, mode = 'single', description: string | null = null;
+  let sceneJson: string | null = null, wheelJson: string | null = null;
   if (roundNo === 1) {
     const usedIds = used.map((u) => u.bank_item).filter(Boolean) as string[];
-    const scene = pick(ROUND1_SCENES, ROUND1_SCENES.filter((x) => usedIds.includes(x.id)));
-    bankItem = scene.id;
+    const pool = await scenePool(ctx, !!s.r1_builtin_scenes);
+    const scene = pick(pool, pool.filter((x) => usedIds.includes(x.key)));
+    bankItem = scene.key;
     title = scene.title;
     brief = 'Memorise the scene. When it disappears, recreate it with any AI image generator and drop your best image here.';
-    const bytes = ctx.assets ? await ctx.assets(sceneUrl(scene.id, 'judge')) : null;
-    if (!bytes) throw new HttpError(500, 'Scene image missing from the app bundle');
-    refId = (await ctx.images.put({ eventId: event.id, kind: 'judge', bytes, contentType: 'image/jpeg' })).id;
+    sceneJson = JSON.stringify({ full: scene.full, thumb: scene.thumb });
+    wheelJson = JSON.stringify(wheelFor(pool, scene));
+    if (scene.judgeImageId) refId = scene.judgeImageId; // the host's photo: its judge copy is already stored
+    else {
+      const bytes = ctx.assets ? await ctx.assets(sceneUrl(scene.key, 'judge')) : null;
+      if (!bytes) throw new HttpError(500, 'Scene image missing from the app bundle');
+      refId = (await ctx.images.put({ eventId: event.id, kind: 'judge', bytes, contentType: 'image/jpeg' })).id;
+    }
     mode = resolveR1Mode(s.r1_mode, s.judge_model, ctx.capabilities.imagesBinding);
     if (mode === 'reference-description' && judgeMode === 'ai') {
       const ref = await ctx.images.get(refId);
@@ -79,13 +87,14 @@ export async function spin(ctx: AppContext, event: { id: string; phase: Phase },
     { text: `INSERT INTO round_configs(id,event_id,round_no,seq,title,brief,duration_sec,bank_item,concepts,
                reference_image_id,reference_judge_image_id,reference_description,
                spin_at,preview_from,preview_until,opens_at,deadline_at,
-               locked_provider,locked_model,locked_mode,locked_at,judge_mode)
+               locked_provider,locked_model,locked_mode,locked_at,judge_mode,scene,wheel)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$10,$11,
                now()+make_interval(secs => $18), now()+make_interval(secs => $12), now()+make_interval(secs => $13),
                now()+make_interval(secs => $13), now()+make_interval(secs => $14),
-               $15,$16,$17,now(),$19)`,
+               $15,$16,$17,now(),$19,$20::jsonb,$21::jsonb)`,
       params: [id, event.id, roundNo, seq, title, brief, duration, bankItem, JSON.stringify(concepts), refId, description,
-        LEAD_SEC + spinSec, LEAD_SEC + spinSec + previewSec, LEAD_SEC + spinSec + previewSec + duration, s.judge_provider, s.judge_model, mode, LEAD_SEC, judgeMode] },
+        LEAD_SEC + spinSec, LEAD_SEC + spinSec + previewSec, LEAD_SEC + spinSec + previewSec + duration, s.judge_provider, s.judge_model, mode, LEAD_SEC, judgeMode,
+        sceneJson, wheelJson] },
     { text: `UPDATE events SET phase=$2, phase_changed_at=now(), state_version=state_version+1, registration_open=false WHERE id=$1`,
       params: [event.id, roundNo === 1 ? 'r1_open' : 'r2_open'] },
   ]);

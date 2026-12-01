@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { MODELS_LABEL } from '../../shared/models-label';
 import type { Phase, StateResponse } from '../../shared/types';
-import { stageOf } from '../components/show';
+import { sceneSrc, stageOf } from '../components/show';
 import { Notice, Shell, StatusPill, Wordmark } from '../components/ui';
-import { api, ApiError, fmtClock, useEventState, useNow } from '../lib';
+import { api, ApiError, fmtClock, prepareImage, useEventState, useNow } from '../lib';
 
 // ───────────────────────── host landing: create a new event ─────────────────────────
 
@@ -236,13 +236,14 @@ export function HostDashboard() {
       {round && (
         <Panel title={round.roundNo === 1 ? `Images for scene ${round.seq}: ${round.title}` : `Images for ${round.title}`}>
           {round.judgeMode === 'host' && <p className="text-muted">Tap an image to see it full size, then type a score out of 100. You can change a score until you show the scores.</p>}
-          {round.roundNo === 1 && round.sceneId && round.judgeMode === 'host' && (
-            <figure className="flex items-center gap-3"><img src={`/bank/${round.sceneId}-thumb.webp`} alt="The original scene" className="w-28 rounded-lg" /><figcaption className="text-sm text-muted">The original scene</figcaption></figure>)}
+          {round.roundNo === 1 && sceneSrc(round) && round.judgeMode === 'host' && (
+            <figure className="flex items-center gap-3"><img src={sceneSrc(round, 'thumb')!} alt="The original scene" className="w-28 rounded-lg" /><figcaption className="text-sm text-muted">The original scene</figcaption></figure>)}
           {round.roundNo === 2 && round.judgeMode === 'host' && <p className="font-bold">The movie: {round.concepts.join(' + ')}</p>}
           {turnSubs.length ? <EntryList subs={turnSubs} code={code} act={act} scoring /> : <p className="text-muted">No images yet.</p>}
         </Panel>
       )}
 
+      <SceneLibrary code={code} canEdit={!st} />
       <Teams ov={ov} code={code} act={act} />
       <Settings ov={ov} code={code} act={act} />
     </Shell>
@@ -341,6 +342,89 @@ function MysteryPanel({ code, name, mystery, teams, act, busy, msg, onFinish }: 
         <span className="text-muted">{mystery.awards.length} awards, {total > 0 ? '+' : ''}{total} points this round</span>
       </div>
     </section>
+  );
+}
+
+// ───────────────────────── Round 1 photos ─────────────────────────
+
+interface Library { photos: { id: string; title: string; thumbUrl: string; fullUrl: string; usedHere: boolean }[]; builtin: { id: string; title: string; thumbUrl: string }[]; includeBuiltin: boolean; max: number }
+
+/** The host's own Round 1 photos. Kept across events; the next spin picks from them. */
+function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
+  const [lib, setLib] = useState<Library | null>(null);
+  const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const load = useCallback(() => api<Library>(`/api/events/${code}/host/scenes`).then(setLib).catch((e) => setMsg({ kind: 'error', text: e.message })), [code]);
+  useEffect(() => { load(); }, [load]);
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setMsg(null);
+    const list = Array.from(files);
+    let ok = 0; const failed: string[] = [];
+    for (const [i, f] of list.entries()) {
+      setProgress(`Uploading ${i + 1} of ${list.length}: ${f.name}`);
+      try {
+        const prep = await prepareImage(f);
+        const fd = new FormData();
+        const ext = (b: Blob) => (b.type === 'image/webp' ? 'webp' : 'jpg');
+        fd.set('full', prep.full, `full.${ext(prep.full)}`);
+        fd.set('judge', prep.judge, 'judge.jpg');
+        fd.set('thumb', prep.thumb, `thumb.${ext(prep.thumb)}`);
+        fd.set('width', String(prep.width)); fd.set('height', String(prep.height));
+        fd.set('title', f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 60) || `Photo ${i + 1}`);
+        await api(`/api/events/${code}/host/scenes`, { method: 'POST', body: fd });
+        URL.revokeObjectURL(prep.previewUrl);
+        ok++;
+      } catch (e) { failed.push(`${f.name}: ${(e as Error).message}`); }
+    }
+    setProgress(null);
+    if (input.current) input.current.value = '';
+    await load();
+    setMsg(failed.length ? { kind: 'error', text: `${ok} uploaded. Not uploaded — ${failed.join('; ')}` } : { kind: 'ok', text: `${ok} photo${ok === 1 ? '' : 's'} added. Rename them below: the title shows on the big screen.` });
+  }
+  const patch = (id: string, json: object, ok: string) =>
+    api(`/api/events/${code}/host/scenes/${id}`, { method: 'PATCH', json }).then(() => { setMsg({ kind: 'ok', text: ok }); return load(); }).catch((e) => setMsg({ kind: 'error', text: e.message }));
+  const setBuiltin = (v: boolean) =>
+    api(`/api/events/${code}/host/settings`, { method: 'PUT', json: { r1_builtin_scenes: v } }).then(load).catch((e) => setMsg({ kind: 'error', text: e.message }));
+
+  if (!lib) return <Panel title="Round 1 photos"><Notice kind={msg ? 'error' : 'info'}>{msg?.text ?? 'Loading…'}</Notice></Panel>;
+  const n = lib.photos.length;
+  const pool = n === 0 ? `the ${lib.builtin.length} built-in scenes` : lib.includeBuiltin ? `your ${n} photo${n === 1 ? '' : 's'} + the ${lib.builtin.length} built-in scenes` : `your ${n} photo${n === 1 ? '' : 's'}`;
+  return (
+    <Panel title="Round 1 photos">
+      <p className="text-muted">Upload the pictures you want on the wheel. The next spin picks one of <b className="text-paper">{pool}</b> (no repeats until all are used). Photos stay for future events too. Teams recreate them, so pick clear, striking images.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={input} type="file" accept="image/*" multiple className="sr-only" onChange={(e) => upload(e.target.files)} />
+        <button className="btn" disabled={!!progress || n >= lib.max} onClick={() => input.current?.click()}>{progress ? 'Uploading…' : 'Upload photos'}</button>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="w-5 h-5" checked={lib.includeBuiltin || n === 0} disabled={n === 0} onChange={(e) => setBuiltin(e.target.checked)} />
+          Also use the {lib.builtin.length} built-in scenes</label>
+        <span className="text-sm text-muted">{n} of {lib.max} photos</span>
+      </div>
+      {!canEdit && <Notice>A spin is running — new photos are used from the next spin.</Notice>}
+      {progress && <Notice>{progress}</Notice>}
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {n > 0 && (
+        <ul className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+          {lib.photos.map((p) => (
+            <li key={p.id} className="rounded-xl bg-panel-2 p-2 grid gap-2">
+              <a href={p.fullUrl} target="_blank" rel="noreferrer"><img src={p.thumbUrl} alt={p.title} className="w-full aspect-square rounded-lg object-cover" loading="lazy" /></a>
+              <input className="field !min-h-9 !py-1 text-sm" defaultValue={p.title} maxLength={60} aria-label={`Title for ${p.title}`}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== p.title) patch(p.id, { title: v }, `Renamed to "${v}".`); }} />
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted">{p.usedHere ? 'Used in this event' : ''}</span>
+                <button className="underline text-sub-r" onClick={() => patch(p.id, { active: false }, `Removed "${p.title}".`)}>Remove</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <details className="text-sm"><summary className="cursor-pointer text-muted">See the built-in scenes</summary>
+        <ul className="mt-3 flex flex-wrap gap-2">{lib.builtin.map((b) => <li key={b.id} className="grid gap-1 w-20"><img src={b.thumbUrl} alt="" className="w-20 aspect-square rounded-lg object-cover" loading="lazy" /><span className="text-xs text-muted truncate">{b.title}</span></li>)}</ul>
+      </details>
+    </Panel>
   );
 }
 

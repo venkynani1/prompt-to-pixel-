@@ -2,7 +2,6 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { zipSync } from 'fflate';
 import { linkedInPost, ordinal, teamMembers, type MemoriesResponse } from '../../shared/memories';
-import { sceneUrl } from '../../shared/bank';
 import { canvasBlob, renderPass, renderScorecard, renderSpinCard, saveBlob } from '../cards';
 import { api } from '../lib';
 import { Notice } from './ui';
@@ -34,8 +33,8 @@ export async function buildMemoriesZip(m: MemoriesResponse, onStep: (s: string) 
     files[`spins/${dir}/score-card.png`] = await png(await renderSpinCard(t, s));
     const mine = await fetchBytes(s.imageUrl);
     files[`spins/${dir}/our-${s.roundNo === 1 ? 'image' : 'poster'}.${ext(mine.type)}`] = mine.bytes;
-    if (s.roundNo === 1 && s.sceneId) {
-      const orig = await fetchBytes(sceneUrl(s.sceneId, 'full')).catch(() => null);
+    if (s.roundNo === 1 && s.sceneUrl) {
+      const orig = await fetchBytes(s.sceneUrl).catch(() => null);
       if (orig) files[`spins/${dir}/original-scene.${ext(orig.type)}`] = orig.bytes;
     }
     const lines = [

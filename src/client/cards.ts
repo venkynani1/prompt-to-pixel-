@@ -2,7 +2,6 @@
 // the team event pass, one card per spin (original vs. ours, score + judge's remarks) and the final scorecard.
 import { criteriaFor } from '../shared/rubrics';
 import { ORGANISER, ordinal, PROGRAMME, teamMembers, type MemoriesResponse, type MemorySpin, type TeamProfile } from '../shared/memories';
-import { sceneUrl } from '../shared/bank';
 
 const W = 1080;
 const D = '"Bricolage Grotesque", system-ui, sans-serif';
@@ -140,9 +139,9 @@ export async function renderSpinCard(t: TeamProfile, s: MemorySpin): Promise<HTM
 
   const top = 290, side = 460;
   g.textAlign = 'center'; g.fillStyle = C.muted; g.font = `700 24px ${B}`;
-  if (s.roundNo === 1 && s.sceneId) {
+  if (s.roundNo === 1 && s.sceneUrl) {
     g.fillText('THE ORIGINAL', 60 + side / 2, top + 30);
-    await photo(g, sceneUrl(s.sceneId, 'full'), 60, top + 50, side, side, '?', true);
+    await photo(g, s.sceneUrl, 60, top + 50, side, side, '?', true);
   } else {
     g.fillText('THE BRIEF', 60 + side / 2, top + 30);
     g.fillStyle = C.panel; rr(g, 60, top + 50, side, side, 30); g.fill();

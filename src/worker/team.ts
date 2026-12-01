@@ -2,6 +2,7 @@ import type { AppContext } from './context';
 import { randomToken } from './crypto';
 import { audit, fastHash, HttpError } from './game';
 import { LEADERBOARD_SQL, rankRows } from './state';
+import { sceneOf } from './scenes';
 import { QuotaError, type ContentType } from './storage';
 import { MAX_MEMBERS, type MemoriesResponse, type MemorySpin, type TeamProfile } from '../shared/memories';
 
@@ -132,7 +133,7 @@ export async function loadMemories(ctx: AppContext, key: string): Promise<Memori
   const [board, subs] = await Promise.all([
     ctx.db.query<any>(LEADERBOARD_SQL, [t.event_id]),
     ctx.db.query<any>(
-      `SELECT s.image_id, s.prompt_text, s.status, s.score_total, s.flags, r.round_no, r.seq, r.title, r.bank_item, r.concepts,
+      `SELECT s.image_id, s.prompt_text, s.status, s.score_total, s.flags, r.round_no, r.seq, r.title, r.bank_item, r.concepts, r.scene,
               (r.revealed_at IS NOT NULL) AS revealed, er.criteria, er.feedback
        FROM submissions s JOIN round_configs r ON r.id=s.round_id
        LEFT JOIN evaluation_results er ON er.submission_id=s.id AND er.is_published
@@ -144,7 +145,7 @@ export async function loadMemories(ctx: AppContext, key: string): Promise<Memori
   const spins: MemorySpin[] = subs.map((s) => {
     const scored = s.revealed && s.status === 'scored';
     return {
-      roundNo: s.round_no, seq: s.seq, title: s.title, sceneId: s.round_no === 1 ? s.bank_item : null,
+      roundNo: s.round_no, seq: s.seq, title: s.title, sceneId: s.round_no === 1 ? s.bank_item : null, sceneUrl: sceneOf(s)?.full ?? null,
       concepts: Array.isArray(s.concepts) ? s.concepts : JSON.parse(s.concepts ?? '[]'),
       imageUrl: `/api/img/${s.image_id}${q}`, prompt: s.prompt_text,
       score: scored ? Number(s.score_total) : null,

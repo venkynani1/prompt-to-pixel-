@@ -1,6 +1,7 @@
 import type { AppContext } from './context';
 import { autoClose, CURRENT_TURN } from './game';
 import { requestEstimate } from './usage';
+import { sceneOf } from './scenes';
 import { PHASE_ORDER, type LeaderRow, type Phase, type StateResponse } from '../shared/types';
 
 export const idx = (p: Phase) => PHASE_ORDER.indexOf(p);
@@ -11,13 +12,17 @@ export const idx = (p: Phase) => PHASE_ORDER.indexOf(p);
  * told to watch the big screen for the spin). Budget pressure stretches every interval.
  */
 export function pollInterval(phase: Phase, role: 'team' | 'host' | 'projector' | 'anon', waitingForScore: boolean, requestsToday: number, requestCap: number): number {
+  // Phones must notice the host's next step within a few seconds (a new spin, "end now", scores shown),
+  // otherwise the app feels stuck. ~30 teams at one poll per 4–5 s is ~25k Worker requests an hour,
+  // well inside the free 100k/day for an event; the budget pressure below stretches it if a day runs long.
   let ms: number;
   if (role === 'host' || role === 'projector') ms = 2500;
-  else if (phase === 'lobby') ms = 8_000;
-  else if (phase.endsWith('_open')) ms = 15_000;
-  else if (phase.endsWith('_judging')) ms = waitingForScore ? 6_000 : 8_000;
-  else if (phase.endsWith('_results')) ms = 8_000;
+  else if (phase === 'lobby') ms = 5_000;
+  else if (phase.endsWith('_open')) ms = 5_000;
+  else if (phase.endsWith('_judging')) ms = 4_000;
+  else if (phase.endsWith('_results')) ms = 4_000;
   else ms = 20_000;
+  void waitingForScore;
   const pressure = requestCap > 0 ? requestsToday / requestCap : 0;
   if (pressure > 0.9) ms *= 4; else if (pressure > 0.7) ms *= 2;
   return ms;
@@ -120,7 +125,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     round: r ? {
       turnId: r.id, roundNo: r.round_no, seq: r.seq, title: r.title, brief: r.brief, durationSec: r.duration_sec,
       spinAt: iso(r.spin_at), previewFrom: iso(r.preview_from), previewUntil: iso(r.preview_until), deadlineAt: iso(r.deadline_at),
-      sceneId: r.bank_item, concepts: r.concepts ?? [], revealed: !!r.revealed_at, judgeMode: r.judge_mode ?? 'ai',
+      sceneId: r.bank_item, scene: sceneOf(r), wheel: r.wheel ?? null, concepts: r.concepts ?? [], revealed: !!r.revealed_at, judgeMode: r.judge_mode ?? 'ai',
     } : null,
     progress: r ? progRows[0] as any : null,
     leaderboard: anyRevealed ? board : null,

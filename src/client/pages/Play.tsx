@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { StateResponse } from '../../shared/types';
-import { MashupReels, SceneImage, SceneWheel, stageOf, TimeBar, useFrameNow } from '../components/show';
+import { MashupReels, SceneImage, sceneSrc, SceneWheel, stageOf, TimeBar, useFrameNow } from '../components/show';
 import { Countdown, Leaderboard, Notice, ScoreBreakdown, Shell, StatusPill, Wordmark } from '../components/ui';
-import { api, kb, prepareImage, useEventState, type PreparedImage } from '../lib';
+import { api, kb, preloadImages, prepareImage, useEventState, type PreparedImage } from '../lib';
 import { MemoriesPanel, useMemories } from '../components/memories';
 import { PassView, TeamSelfie, useTeamProfile } from '../components/pass';
 
@@ -16,6 +16,8 @@ export function Play() {
   const now = useFrameNow(offset, animating);
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 250); return () => clearInterval(t); }, []);
+  // the scene shows for only a few seconds: fetch it (and the wheel) the moment a spin is announced
+  useEffect(() => { if (round?.roundNo === 1) preloadImages([sceneSrc(round), ...(round.wheel ?? []).map((w) => w.thumb)]); }, [round]);
   const { profile, reload } = useTeamProfile(code, !!state?.me);
   const [view, setView] = useState<'game' | 'pass'>('game');
   const [skipSelfie, setSkipSelfie] = useState(false);
@@ -92,7 +94,7 @@ export function Play() {
           {st.stage === 'preview' && round.roundNo === 1 && (
             <>
               <h1 className="text-4xl font-extrabold">Memorise it! <span className="tabular-nums text-sub-r">{Math.ceil(st.msLeft / 1000)}</span></h1>
-              <SceneImage id={round.sceneId!} className="w-full" />
+              <SceneImage src={sceneSrc(round)} className="w-full" />
               <TimeBar msLeft={st.msLeft} totalMs={new Date(round.previewUntil).getTime() - new Date(round.previewFrom).getTime()} color="bg-sub-r" />
             </>
           )}
@@ -133,7 +135,7 @@ export function Play() {
             </>
           ) : <h1 className="text-4xl font-extrabold">{me.current ? 'Your image is still with the judge.' : 'No image from your team this time.'}</h1>}
           <p className="text-xl">Total <b className="display text-3xl">{me.total.toFixed(0)}</b>{me.rank ? <span className="text-muted">, place #{me.rank}</span> : null}</p>
-          {round?.roundNo === 1 && round.sceneId && <figure className="grid gap-2"><figcaption className="text-sm text-muted">The scene was:</figcaption><SceneImage id={round.sceneId} className="w-full" /></figure>}
+          {round?.roundNo === 1 && sceneSrc(round) && <figure className="grid gap-2"><figcaption className="text-sm text-muted">The scene was:</figcaption><SceneImage src={sceneSrc(round)} className="w-full" /></figure>}
           <p className="text-muted">Get ready — the next spin can start any moment.</p>
         </section>
       )}

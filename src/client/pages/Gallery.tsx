@@ -6,7 +6,7 @@ import { api } from '../lib';
 
 interface Item {
   id: string; team: string; score: number; prompt: string | null; feedback: string | null; criteria: Record<string, number>;
-  imageUrl: string; thumbUrl: string; turnId: string; roundNo: 1 | 2; seq: number; title: string; sceneId: string | null; concepts: string[];
+  imageUrl: string; thumbUrl: string; turnId: string; roundNo: 1 | 2; seq: number; title: string; sceneId: string | null; sceneUrl: string | null; concepts: string[];
 }
 
 /** Pixel Gallery: every revealed spin — the original scene (or mashup) and every team's image. */
@@ -32,7 +32,7 @@ export function Gallery() {
           <section key={t.turnId} className="mt-10 grid gap-4">
             <h2 className="text-3xl font-extrabold">{t.roundNo === 1 ? `Scene ${t.seq}: ${t.title}` : `${t.title}: ${t.concepts.join(' + ')}`}</h2>
             <ul className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {t.sceneId && <li><SceneImage id={t.sceneId} className="w-full aspect-square object-cover ring-2 ring-paper" /><p className="mt-2 font-bold">The original</p></li>}
+              {t.sceneUrl && <li><SceneImage src={t.sceneUrl} className="w-full aspect-square object-cover ring-2 ring-paper" /><p className="mt-2 font-bold">The original</p></li>}
               {list.map((it, i) => (
                 <li key={it.id}>
                   <button onClick={() => setOpen(it)} className="block w-full text-left">

@@ -3,9 +3,9 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import type { LeaderRow, StateResponse } from '../../shared/types';
-import { MashupReels, SceneImage, SceneWheel, stageOf, TimeBar, useFrameNow } from '../components/show';
+import { MashupReels, SceneImage, sceneSrc, SceneWheel, stageOf, TimeBar, useFrameNow } from '../components/show';
 import { Countdown, Leaderboard, Notice, Wordmark } from '../components/ui';
-import { useEventState } from '../lib';
+import { preloadImages, useEventState } from '../lib';
 import { Progress } from './Play';
 
 export function useQr(text: string) {
@@ -23,6 +23,7 @@ export function Projector() {
   const now = useFrameNow(offset, live);
   const joinUrl = `${location.origin}/e/${code}`;
   const qr = useQr(joinUrl);
+  useEffect(() => { if (round?.roundNo === 1) preloadImages([sceneSrc(round), ...(round.wheel ?? []).map((w) => w.thumb)]); }, [round]);
 
   if (!state) return <div className="p-16"><Notice kind={error ? 'error' : 'info'}>{error ?? 'Connecting…'}</Notice></div>;
   const { event } = state;
@@ -73,7 +74,7 @@ export function Projector() {
               {st.stage === 'preview' && round.roundNo === 1 && (
                 <div className="grid gap-4 justify-items-center">
                   <h1 className="text-6xl font-extrabold">{round.title}. Memorise it! <span className="tabular-nums text-sub-r">{Math.ceil(st.msLeft / 1000)}</span></h1>
-                  <SceneImage id={round.sceneId!} className="h-[66vh] w-auto shadow-2xl" />
+                  <SceneImage src={sceneSrc(round)} className="h-[66vh] w-auto shadow-2xl" />
                   <div className="w-[66vh]"><TimeBar msLeft={st.msLeft} totalMs={new Date(round.previewUntil).getTime() - new Date(round.previewFrom).getTime()} color="bg-sub-r" /></div>
                 </div>
               )}
@@ -107,7 +108,7 @@ export function Projector() {
                 <h1 className="text-5xl font-extrabold">Standings</h1>
                 {state.leaderboard ? <Leaderboard rows={state.leaderboard} limit={10} big showRounds={false} /> : <p className="text-muted text-2xl">No scores yet.</p>}
               </div>
-              <TopEntries code={code} pk={pk} turnId={round.turnId} sceneId={round.sceneId} concepts={round.concepts} />
+              <TopEntries code={code} pk={pk} turnId={round.turnId} sceneId={sceneSrc(round)} concepts={round.concepts} />
             </div>
           )}
 
@@ -168,7 +169,7 @@ function TopEntries({ code, pk, turnId, sceneId, concepts }: { code: string; pk?
     <div className="grid gap-5">
       {sceneId ? (
         <div className="grid grid-cols-[1fr_auto] gap-4 items-end">
-          <SceneImage id={sceneId} className="w-full max-h-[34vh] object-contain" />
+          <SceneImage src={sceneId} className="w-full max-h-[34vh] object-contain" />
           <p className="text-2xl text-muted">The scene</p>
         </div>
       ) : <p className="text-3xl display font-bold">{concepts.join(' + ')}</p>}

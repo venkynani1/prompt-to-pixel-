@@ -21,7 +21,8 @@ export interface MemorySpin {
   roundNo: 1 | 2;
   seq: number;
   title: string;
-  sceneId: string | null;   // round 1: the original scene (public /bank/ image)
+  sceneId: string | null;   // round 1: the original scene
+  sceneUrl: string | null;  // round 1: the original scene's image
   concepts: string[];       // round 2: genre, hero, setting
   imageUrl: string;         // the team's uploaded image
   prompt: string | null;

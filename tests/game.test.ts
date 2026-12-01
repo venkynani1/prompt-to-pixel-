@@ -324,7 +324,7 @@ describe('auth & privacy', () => {
     const { code, pins } = await startShow(h, 1);
     const a = await joinAs(h, code, 1, pins[0].pin);
     const first = await a.req(`/api/events/${code}/state`);
-    expect(first.headers.get('x-poll-ms')).toBe('8000');
+    expect(first.headers.get('x-poll-ms')).toBe('5000');
     expect((await a.req(`/api/events/${code}/state`, { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
   });
 
