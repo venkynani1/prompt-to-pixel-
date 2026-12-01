@@ -100,6 +100,14 @@ export async function webp(color: string, w = 64, h = 64, quality = 80) {
   return new Uint8Array(await sharp({ create: { width: w, height: h, channels: 3, background: color } }).webp({ quality }).toBuffer());
 }
 
+/** Every team needs a selfie before it can upload images. */
+export async function addSelfie(c: Client, code: string) {
+  const fd = new FormData();
+  fd.set('photo', new Blob([await webp('#33aa77', 160, 120)], { type: 'image/webp' }), 'selfie.webp');
+  const r = await c.json(`/api/events/${code}/selfie`, { method: 'POST', body: fd });
+  if (r.status !== 200) throw new Error(`selfie upload failed: ${JSON.stringify(r.body)}`);
+}
+
 export async function submitForm(full: Uint8Array, opts: { dhash?: string; prompt?: string } = {}) {
   const fd = new FormData();
   fd.set('full', new Blob([full], { type: 'image/webp' }), 'full.webp');

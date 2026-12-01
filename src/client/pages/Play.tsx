@@ -20,7 +20,6 @@ export function Play() {
   useEffect(() => { if (round?.roundNo === 1) preloadImages([sceneSrc(round), ...(round.wheel ?? []).map((w) => w.thumb)]); }, [round]);
   const { profile, reload } = useTeamProfile(code, !!state?.me);
   const [view, setView] = useState<'game' | 'pass'>('game');
-  const [skipSelfie, setSkipSelfie] = useState(false);
   const finished = !!state && (state.event.phase === 'final' || state.event.phase === 'closed');
   const { m: memories, err: memoriesErr } = useMemories(finished ? profile?.memoryKey : null);
 
@@ -39,11 +38,10 @@ export function Play() {
     </header>
   );
 
-  // registration step 2: team selfie → pass (skippable only once the game is under way, so nobody is locked out)
-  if (me.named && !me.hasSelfie && !skipSelfie && !finished) return (
+  // registration step 2: the team selfie is required (the server also refuses uploads without one) → pass
+  if (me.named && !me.hasSelfie && !finished) return (
     <Shell>{header}
       <TeamSelfie code={code} teamName={me.name} members={profile ? [profile.leadName, ...profile.members].filter((x): x is string => !!x) : []}
-        canSkip={event.phase !== 'lobby'} onSkip={() => setSkipSelfie(true)}
         onDone={async () => { await Promise.all([refresh(), reload()]); setView('pass'); }} />
     </Shell>
   );

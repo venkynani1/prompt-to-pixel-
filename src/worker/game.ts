@@ -322,13 +322,15 @@ export async function createSubmission(ctx: AppContext, eventId: string, teamId:
     `SELECT e.phase, r.id AS round_id, r.round_no, r.deadline_at, r.judge_mode,
             (r.deadline_at + interval '5 seconds' > now()) AS in_time,
             (now() >= CASE WHEN r.round_no=1 THEN r.preview_until ELSE r.preview_from END) AS started,
-            ri.sha256 AS reference_sha, hs.max_upload_bytes, hs.max_submissions_per_round, hs.storage_byte_cap, hs.bytea_byte_cap
+            ri.sha256 AS reference_sha, hs.max_upload_bytes, hs.max_submissions_per_round, hs.storage_byte_cap, hs.bytea_byte_cap,
+            EXISTS(SELECT 1 FROM teams t WHERE t.id=$2 AND t.selfie_image_id IS NOT NULL) AS has_selfie
      FROM events e
      JOIN round_configs r ON r.id = ${CURRENT_TURN}
      JOIN host_settings hs ON hs.event_id=e.id
      LEFT JOIN images ri ON ri.id=r.reference_judge_image_id
-     WHERE e.id=$1 AND e.phase IN ('r1_open','r2_open')`, [eventId]);
+     WHERE e.id=$1 AND e.phase IN ('r1_open','r2_open')`, [eventId, teamId]);
   if (!ev) throw new HttpError(409, 'Nothing is accepting images right now');
+  if (!ev.has_selfie) throw new HttpError(409, 'Upload your team selfie first — it is required to take part');
   if (!ev.started) throw new HttpError(409, 'Wait for the countdown to start');
   if (!ev.in_time) { await autoClose(ctx, eventId); throw new HttpError(409, 'Time is up — uploads are closed'); }
   if (files.full.bytes.length > ev.max_upload_bytes) throw new HttpError(413, `Image too large (max ${Math.round(ev.max_upload_bytes / 1000)} KB after compression)`);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { goodR1, goodR2, makeHarness, submitForm, webp } from './harness';
+import { addSelfie, goodR1, goodR2, makeHarness, submitForm, webp } from './harness';
 import { reconcile } from '../src/worker/evaluation';
 import { MASHUP_REELS, ROUND1_SCENES } from '../src/shared/bank';
 
@@ -21,6 +21,7 @@ async function joinAs(h: H, code: string, no: number, pin: string, name?: string
   const c = h.client();
   const r = await c.json(`/api/events/${code}/claim`, { method: 'POST', json: { teamNo: no, pin, name: name ?? `Team ${no}` } });
   expect(r.status).toBe(200);
+  await addSelfie(c, code);
   return c;
 }
 
@@ -333,7 +334,7 @@ describe('auth & privacy', () => {
     await oneSubmission(h);
     const rows = await h.db.query(`SELECT backend, data IS NULL AS no_bytes FROM images`);
     expect(rows.every((r: any) => r.backend === 'neon-s3' && r.no_bytes)).toBe(true);
-    expect(h.objects.size).toBe(4); // scene judge copy + full, judge and thumb of the upload
+    expect(h.objects.size).toBe(5); // team selfie + scene judge copy + full, judge and thumb of the upload
   });
 });
 
