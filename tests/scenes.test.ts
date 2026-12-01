@@ -7,13 +7,13 @@ const act = (host: any, code: string, action: string) => host.json(`/api/events/
 const skipPreview = (h: H) => h.db.query(`UPDATE round_configs SET spin_at=now()-interval '30 seconds', preview_from=now()-interval '20 seconds',
   preview_until=now()-interval '1 second', opens_at=now()-interval '1 second' WHERE spin_at IS NOT NULL AND revealed_at IS NULL`);
 
-async function photoForm(title: string, color: string) {
+async function photoForm(title: string | null, color: string) {
   const full = await webp(color, 400, 300), judge = await webp(color, 128, 96), thumb = await webp(color, 64, 48);
   const fd = new FormData();
   fd.set('full', new Blob([full], { type: 'image/webp' }), 'full.webp');
   fd.set('judge', new Blob([judge], { type: 'image/webp' }), 'judge.webp');
   fd.set('thumb', new Blob([thumb], { type: 'image/webp' }), 'thumb.webp');
-  fd.set('title', title);
+  if (title !== null) fd.set('title', title);
   return { fd, judge };
 }
 
@@ -108,14 +108,16 @@ describe("the host's Round 1 photos", () => {
     const h = await makeHarness();
     const { host, code } = await setup(h);
     for (let i = 0; i < 15; i++) {
-      const r = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm(`Photo ${i + 1}`, `#${(i * 16 + 15).toString(16).padStart(2, '0')}3366`)).fd });
+      const r = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm(null, `#${(i * 16 + 15).toString(16).padStart(2, '0')}3366`)).fd });
       expect(r.status).toBe(200);
+      expect(r.body.title).toBe(`Image ${i + 1}`);
     }
     const sixteenth = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('One too many', '#123456')).fd });
     expect(sixteenth.status).toBe(409);
     expect(sixteenth.body.error).toContain('15');
     const lib = (await host.json(`/api/events/${code}/host/scenes`)).body;
     expect(lib.photos).toHaveLength(15);
+    expect(lib.photos.map((p: any) => p.title)).toEqual(Array.from({ length: 15 }, (_, i) => `Image ${i + 1}`));
     expect(lib.max).toBe(15);
     const mine = new Set(lib.photos.map((p: any) => `lib:${p.id}`));
     const landed = new Set<string>();
@@ -129,9 +131,12 @@ describe("the host's Round 1 photos", () => {
       await act(host, code, 'end');
     }
     expect(landed.size).toBe(15); // every photo once before any repeat
-    // removing one frees a slot
-    await host.json(`/api/events/${code}/host/scenes/${lib.photos[0].id}`, { method: 'PATCH', json: { active: false } });
-    expect((await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('Replacement', '#654321')).fd })).status).toBe(200);
+    // removing Image 4 frees a slot, and the next upload becomes Image 4 again
+    await host.json(`/api/events/${code}/host/scenes/${lib.photos[3].id}`, { method: 'PATCH', json: { active: false } });
+    const again = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm(null, '#654321')).fd });
+    expect(again.body.title).toBe('Image 4');
+    const after = (await host.json(`/api/events/${code}/host/scenes`)).body.photos.map((p: any) => p.title);
+    expect(after).toEqual(Array.from({ length: 15 }, (_, i) => `Image ${i + 1}`));
   });
 
   it('with no photos the built-in scenes are used, as before', async () => {

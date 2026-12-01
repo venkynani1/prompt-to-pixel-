@@ -41,7 +41,7 @@ Scores add up across every spin and every Mystery round. Round 2 breaks ties.
 - Each team card shows the people in the team and a link to its selfie.
 
 ## Round 1 photos (your own pictures on the wheel)
-- In the console, **Round 1 photos** → **Upload photos** (pick several at once), **up to 15**. Each photo's title (from the file name) shows on the big screen — edit it under the photo.
+- In the console, **Round 1 photos** → **Upload photos** → select photos from your device (several at once), **up to 15**. They are named **Image 1 … Image 15** in the order you picked them; a removed photo's number goes to the next upload. The name shows on the big screen — you can rename any photo under its thumbnail.
 - The wheel shows exactly your photos and every spin lands on one of them (no repeats until all are used).
 - With no photos uploaded, the 11 built-in scenes are used instead.
 - Photos stay for future events; **Remove** frees a slot for a different photo.

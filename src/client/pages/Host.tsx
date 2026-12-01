@@ -376,7 +376,6 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
         fd.set('judge', prep.judge, 'judge.jpg');
         fd.set('thumb', prep.thumb, `thumb.${ext(prep.thumb)}`);
         fd.set('width', String(prep.width)); fd.set('height', String(prep.height));
-        fd.set('title', f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 60) || `Photo ${i + 1}`);
         await api(`/api/events/${code}/host/scenes`, { method: 'POST', body: fd });
         URL.revokeObjectURL(prep.previewUrl);
         ok++;
@@ -387,7 +386,7 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
     await load();
     const extra = skipped ? ` ${skipped} not added: the limit is ${lib.max} photos.` : '';
     setMsg(failed.length ? { kind: 'error', text: `${ok} uploaded. Not uploaded — ${failed.join('; ')}.${extra}` }
-      : { kind: skipped ? 'error' : 'ok', text: `${ok} photo${ok === 1 ? '' : 's'} added. Rename them below: the title shows on the big screen.${extra}` });
+      : { kind: skipped ? 'error' : 'ok', text: `${ok} photo${ok === 1 ? '' : 's'} added, named Image 1, Image 2 … in the order you picked them.${extra}` });
   }
   const patch = (id: string, json: object, ok: string) =>
     api(`/api/events/${code}/host/scenes/${id}`, { method: 'PATCH', json }).then(() => { setMsg({ kind: 'ok', text: ok }); return load(); }).catch((e) => setMsg({ kind: 'error', text: e.message }));
@@ -397,7 +396,7 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
   const full = n >= lib.max;
   return (
     <Panel title="Round 1 photos">
-      <p className="text-muted">Upload up to <b className="text-paper">{lib.max} photos</b>. The wheel shows exactly these photos and every spin lands on one of them (no repeats until all are used). Photos stay for future events too. Teams recreate them, so pick clear, striking images.</p>
+      <p className="text-muted">Tap <b className="text-paper">Upload photos</b> and select up to <b className="text-paper">{lib.max}</b> from this device. They are named Image 1 to Image {lib.max} in order (you can rename any of them). The wheel shows exactly these photos and every spin lands on one of them (no repeats until all are used). Photos stay for future events too. Teams recreate them, so pick clear, striking images.</p>
       {n === 0 && <Notice kind="error">No photos yet — until you upload some, the wheel uses the {lib.builtin.length} built-in scenes.</Notice>}
       <div className="flex flex-wrap items-center gap-3">
         <input ref={input} type="file" accept="image/*" multiple className="sr-only" onChange={(e) => upload(e.target.files)} />

@@ -60,13 +60,20 @@ export interface SceneFiles {
   thumb: { bytes: Uint8Array; type: ContentType };
 }
 
+/** Lowest free "Image N" (1–15): photos are named Image 1 … Image 15 in upload order; a removed number is reused. */
+async function nextImageName(ctx: AppContext) {
+  const rows = await ctx.db.query<{ title: string }>(`SELECT title FROM scene_library WHERE active`);
+  const taken = new Set(rows.map((r) => /^Image (\d+)$/.exec(r.title)?.[1]).filter(Boolean).map(Number));
+  for (let i = 1; ; i++) if (!taken.has(i)) return `Image ${i}`;
+}
+
 /** Add a photo to the library (compressed in the host's browser: full ≤ ~500 KB, 512 px judge copy, thumbnail). */
 export async function addLibraryScene(ctx: AppContext, eventId: string, rawTitle: string, f: SceneFiles) {
-  const title = cleanTitle(rawTitle);
   if (f.full.bytes.length > 900_000) throw new HttpError(413, 'Photo too large (max 900 KB after compression)');
   if (f.judge.bytes.length > 250_000 || f.thumb.bytes.length > 120_000) throw new HttpError(413, 'Preview images too large');
   const [{ n }] = await ctx.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM scene_library WHERE active`);
   if (n >= MAX_LIBRARY) throw new HttpError(409, `You can have up to ${MAX_LIBRARY} photos — remove one to add another`);
+  const title = rawTitle.trim() ? cleanTitle(rawTitle) : await nextImageName(ctx);
   const [hs] = await ctx.db.query<any>(`SELECT storage_byte_cap, bytea_byte_cap FROM host_settings WHERE event_id=$1`, [eventId]);
   const caps = { storageByteCap: Number(hs.storage_byte_cap), byteaByteCap: Number(hs.bytea_byte_cap) };
   let full, judge, thumb;
@@ -90,7 +97,7 @@ export async function listLibrary(ctx: AppContext, eventId: string) {
     ctx.db.query<any>(
       `SELECT sl.id, sl.title, sl.image_id, sl.thumb_image_id, sl.created_at,
               EXISTS(SELECT 1 FROM round_configs r WHERE r.event_id=$1 AND r.bank_item = 'lib:' || sl.id::text AND r.spin_at IS NOT NULL) AS used_here
-       FROM scene_library sl WHERE sl.active ORDER BY sl.created_at`, [eventId]),
+       FROM scene_library sl WHERE sl.active ORDER BY (substring(sl.title from '^Image ([0-9]+)$'))::int NULLS LAST, sl.created_at`, [eventId]),
   ]);
   return {
     photos: rows.map((r) => ({ id: r.id, title: r.title, fullUrl: img(r.image_id), thumbUrl: img(r.thumb_image_id), usedHere: r.used_here })),
