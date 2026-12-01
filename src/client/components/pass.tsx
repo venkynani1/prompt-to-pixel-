@@ -12,8 +12,8 @@ export function useTeamProfile(code: string, enabled: boolean) {
 }
 
 /** Step 2 of registration: the team selfie (camera or gallery). */
-export function TeamSelfie({ code, teamName, members, canSkip, onDone, onSkip }: {
-  code: string; teamName: string; members: string[]; canSkip: boolean; onDone: () => void; onSkip?: () => void;
+export function TeamSelfie({ code, teamName, members, onDone }: {
+  code: string; teamName: string; members: string[]; onDone: () => void;
 }) {
   const [prep, setPrep] = useState<{ blob: Blob; previewUrl: string } | null>(null);
   const [busy, setBusy] = useState<'prep' | 'send' | null>(null);
@@ -40,7 +40,7 @@ export function TeamSelfie({ code, teamName, members, canSkip, onDone, onSkip }:
       <div>
         <p className="text-muted">Step 2 of 2</p>
         <h1 className="text-5xl font-extrabold">Team selfie</h1>
-        <p className="text-muted mt-2">Squeeze in, {teamName}! This photo goes on your team event pass and your memories.{members.length ? ` (${members.join(', ')})` : ''}</p>
+        <p className="text-muted mt-2">Squeeze in, {teamName}! A team selfie is required to play. It goes on your team event pass and your memories.{members.length ? ` (${members.join(', ')})` : ''}</p>
       </div>
       <input ref={camera} type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => choose(e.target.files?.[0])} />
       <input ref={gallery} type="file" accept="image/*" className="sr-only" onChange={(e) => choose(e.target.files?.[0])} />
@@ -62,7 +62,6 @@ export function TeamSelfie({ code, teamName, members, canSkip, onDone, onSkip }:
         </div>
       )}
       <p className="text-sm text-muted">Everyone in the photo agrees to it appearing on your pass and in your team's memories. It is not shown on the big screen.</p>
-      {canSkip && onSkip && <button className="text-sm text-muted underline underline-offset-4 justify-self-start" onClick={onSkip}>The game has started — skip for now</button>}
     </section>
   );
 }

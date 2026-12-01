@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeHarness, submitForm, webp } from './harness';
+import { addSelfie, makeHarness, submitForm, webp } from './harness';
 import { ROUND1_SCENES } from '../src/shared/bank';
 
 type H = Awaited<ReturnType<typeof makeHarness>>;
@@ -35,6 +35,7 @@ describe("the host's Round 1 photos", () => {
     // only the host can manage them
     const team = h.client();
     await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [], pin: '4826' } });
+    await addSelfie(team, code);
     expect((await team.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('x', '#000')).fd })).status).toBe(401);
     expect((await h.client().json(`/api/events/${code}/host/scenes`)).status).toBe(401);
 
@@ -81,6 +82,7 @@ describe("the host's Round 1 photos", () => {
     await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: a.fd });
     const team = h.client();
     await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [], pin: '4826' } });
+    await addSelfie(team, code);
     await h.db.query(`UPDATE host_settings SET max_submissions_per_round=3`);
     await act(host, code, 'spin1');
     await skipPreview(h);

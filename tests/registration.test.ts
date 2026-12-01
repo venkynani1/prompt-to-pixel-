@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeHarness, submitForm, webp } from './harness';
+import { addSelfie, makeHarness, submitForm, webp } from './harness';
 import { linkedInPost } from '../src/shared/memories';
 
 type H = Awaited<ReturnType<typeof makeHarness>>;
@@ -115,6 +115,22 @@ describe('team selfie → event pass', () => {
   });
 });
 
+describe('the team selfie is mandatory', () => {
+  it('a team without a selfie cannot upload images; after the selfie it can', async () => {
+    const h = await makeHarness();
+    const { host, code } = await createEvent(h, 2);
+    const a = await register(h, code);
+    expect((await a.c.json(`/api/events/${code}/state`)).body.me.hasSelfie).toBe(false);
+    await act(host, code, 'spin1');
+    await skipPreview(h);
+    const refused = await a.c.json(`/api/events/${code}/submit`, { method: 'POST', body: await submitForm(await webp('#ff0000')) });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatch(/selfie/i);
+    await addSelfie(a.c, code);
+    expect((await a.c.json(`/api/events/${code}/submit`, { method: 'POST', body: await submitForm(await webp('#ff0000')) })).status).toBe(200);
+  });
+});
+
 describe('memories after the final standings', () => {
   it('unlock at the end, open for teammates via the share key, and fill the LinkedIn post', async () => {
     const h = await makeHarness();
@@ -124,6 +140,7 @@ describe('memories after the final standings', () => {
     const fd = new FormData();
     fd.set('photo', new Blob([await webp('#33aa77', 320, 240)], { type: 'image/webp' }), 'selfie.webp');
     await a.c.json(`/api/events/${code}/selfie`, { method: 'POST', body: fd });
+    await addSelfie(b.c, code);
     const key = (await a.c.json(`/api/events/${code}/team`)).body.memoryKey as string;
     const keyB = (await b.c.json(`/api/events/${code}/team`)).body.memoryKey as string;
 
