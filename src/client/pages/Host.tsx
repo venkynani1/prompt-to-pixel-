@@ -347,7 +347,7 @@ function MysteryPanel({ code, name, mystery, teams, act, busy, msg, onFinish }: 
 
 // ───────────────────────── Round 1 photos ─────────────────────────
 
-interface Library { photos: { id: string; title: string; thumbUrl: string; fullUrl: string; usedHere: boolean }[]; builtin: { id: string; title: string; thumbUrl: string }[]; includeBuiltin: boolean; max: number }
+interface Library { photos: { id: string; title: string; thumbUrl: string; fullUrl: string; usedHere: boolean }[]; builtin: { id: string; title: string; thumbUrl: string }[]; max: number }
 
 /** The host's own Round 1 photos. Kept across events; the next spin picks from them. */
 function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
@@ -359,9 +359,12 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
   useEffect(() => { load(); }, [load]);
 
   async function upload(files: FileList | null) {
-    if (!files?.length) return;
+    if (!files?.length || !lib) return;
     setMsg(null);
-    const list = Array.from(files);
+    const room = lib.max - lib.photos.length;
+    const all = Array.from(files);
+    const list = all.slice(0, Math.max(0, room));
+    const skipped = all.length - list.length;
     let ok = 0; const failed: string[] = [];
     for (const [i, f] of list.entries()) {
       setProgress(`Uploading ${i + 1} of ${list.length}: ${f.name}`);
@@ -382,26 +385,25 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
     setProgress(null);
     if (input.current) input.current.value = '';
     await load();
-    setMsg(failed.length ? { kind: 'error', text: `${ok} uploaded. Not uploaded — ${failed.join('; ')}` } : { kind: 'ok', text: `${ok} photo${ok === 1 ? '' : 's'} added. Rename them below: the title shows on the big screen.` });
+    const extra = skipped ? ` ${skipped} not added: the limit is ${lib.max} photos.` : '';
+    setMsg(failed.length ? { kind: 'error', text: `${ok} uploaded. Not uploaded — ${failed.join('; ')}.${extra}` }
+      : { kind: skipped ? 'error' : 'ok', text: `${ok} photo${ok === 1 ? '' : 's'} added. Rename them below: the title shows on the big screen.${extra}` });
   }
   const patch = (id: string, json: object, ok: string) =>
     api(`/api/events/${code}/host/scenes/${id}`, { method: 'PATCH', json }).then(() => { setMsg({ kind: 'ok', text: ok }); return load(); }).catch((e) => setMsg({ kind: 'error', text: e.message }));
-  const setBuiltin = (v: boolean) =>
-    api(`/api/events/${code}/host/settings`, { method: 'PUT', json: { r1_builtin_scenes: v } }).then(load).catch((e) => setMsg({ kind: 'error', text: e.message }));
 
   if (!lib) return <Panel title="Round 1 photos"><Notice kind={msg ? 'error' : 'info'}>{msg?.text ?? 'Loading…'}</Notice></Panel>;
   const n = lib.photos.length;
-  const pool = n === 0 ? `the ${lib.builtin.length} built-in scenes` : lib.includeBuiltin ? `your ${n} photo${n === 1 ? '' : 's'} + the ${lib.builtin.length} built-in scenes` : `your ${n} photo${n === 1 ? '' : 's'}`;
+  const full = n >= lib.max;
   return (
     <Panel title="Round 1 photos">
-      <p className="text-muted">Upload the pictures you want on the wheel. The next spin picks one of <b className="text-paper">{pool}</b> (no repeats until all are used). Photos stay for future events too. Teams recreate them, so pick clear, striking images.</p>
+      <p className="text-muted">Upload up to <b className="text-paper">{lib.max} photos</b>. The wheel shows exactly these photos and every spin lands on one of them (no repeats until all are used). Photos stay for future events too. Teams recreate them, so pick clear, striking images.</p>
+      {n === 0 && <Notice kind="error">No photos yet — until you upload some, the wheel uses the {lib.builtin.length} built-in scenes.</Notice>}
       <div className="flex flex-wrap items-center gap-3">
         <input ref={input} type="file" accept="image/*" multiple className="sr-only" onChange={(e) => upload(e.target.files)} />
-        <button className="btn" disabled={!!progress || n >= lib.max} onClick={() => input.current?.click()}>{progress ? 'Uploading…' : 'Upload photos'}</button>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="w-5 h-5" checked={lib.includeBuiltin || n === 0} disabled={n === 0} onChange={(e) => setBuiltin(e.target.checked)} />
-          Also use the {lib.builtin.length} built-in scenes</label>
-        <span className="text-sm text-muted">{n} of {lib.max} photos</span>
+        <button className="btn" disabled={!!progress || full} onClick={() => input.current?.click()}>{progress ? 'Uploading…' : full ? `All ${lib.max} photos added` : 'Upload photos'}</button>
+        <span className={`text-sm font-bold ${full ? 'text-sub-g' : 'text-muted'}`}>{n} of {lib.max} photos</span>
+        {full && <span className="text-sm text-muted">Remove one to add a different photo.</span>}
       </div>
       {!canEdit && <Notice>A spin is running — new photos are used from the next spin.</Notice>}
       {progress && <Notice>{progress}</Notice>}
@@ -421,7 +423,7 @@ function SceneLibrary({ code, canEdit }: { code: string; canEdit: boolean }) {
           ))}
         </ul>
       )}
-      <details className="text-sm"><summary className="cursor-pointer text-muted">See the built-in scenes</summary>
+      <details className="text-sm"><summary className="cursor-pointer text-muted">See the built-in scenes (used only when you have no photos)</summary>
         <ul className="mt-3 flex flex-wrap gap-2">{lib.builtin.map((b) => <li key={b.id} className="grid gap-1 w-20"><img src={b.thumbUrl} alt="" className="w-20 aspect-square rounded-lg object-cover" loading="lazy" /><span className="text-xs text-muted truncate">{b.title}</span></li>)}</ul>
       </details>
     </Panel>

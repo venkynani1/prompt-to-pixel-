@@ -12,8 +12,8 @@ export interface PoolScene {
   judgeImageId?: string;      // library photos: the stored 512 px judge copy
 }
 
-export const MAX_LIBRARY = 60;
-export const WHEEL_SLOTS = 12;
+export const MAX_LIBRARY = 15;   // the host's photos; every one of them is on the wheel
+export const WHEEL_SLOTS = 15;
 export const LIB_PREFIX = 'lib:';
 const img = (id: string) => `/api/img/${id}`;
 
@@ -24,12 +24,12 @@ export function sceneOf(r: any): { full: string; thumb: string } | null {
   return r.bank_item.startsWith(LIB_PREFIX) ? null : { full: sceneUrl(r.bank_item, 'full'), thumb: sceneUrl(r.bank_item, 'thumb') };
 }
 
-/** The host's photos (if any), plus the built-in scenes when chosen or when there are no photos. */
-export async function scenePool(ctx: AppContext, includeBuiltin: boolean): Promise<PoolScene[]> {
+/** The host's photos. The built-in scenes are only a fallback for when the host hasn't uploaded any. */
+export async function scenePool(ctx: AppContext): Promise<PoolScene[]> {
   const lib = await ctx.db.query<any>(`SELECT id, title, image_id, judge_image_id, thumb_image_id FROM scene_library WHERE active ORDER BY created_at`);
   const own: PoolScene[] = lib.map((l) => ({ key: `${LIB_PREFIX}${l.id}`, title: l.title, full: img(l.image_id), thumb: img(l.thumb_image_id), judgeImageId: l.judge_image_id }));
   const builtin: PoolScene[] = ROUND1_SCENES.map((s) => ({ key: s.id, title: s.title, full: sceneUrl(s.id, 'full'), thumb: sceneUrl(s.id, 'thumb') }));
-  return own.length && !includeBuiltin ? own : [...own, ...builtin];
+  return own.length ? own : builtin;
 }
 
 function shuffle<T>(xs: T[]): T[] {
@@ -42,7 +42,7 @@ function shuffle<T>(xs: T[]): T[] {
   return a;
 }
 
-/** The scenes printed on this spin's wheel: the picked one plus up to 11 others, in random order. */
+/** The scenes printed on this spin's wheel: the picked one plus up to 14 others, in random order. */
 export function wheelFor(pool: PoolScene[], target: PoolScene) {
   const others = shuffle(pool.filter((p) => p.key !== target.key)).slice(0, WHEEL_SLOTS - 1);
   return shuffle([target, ...others]).map((p) => ({ id: p.key, thumb: p.thumb }));
@@ -66,7 +66,7 @@ export async function addLibraryScene(ctx: AppContext, eventId: string, rawTitle
   if (f.full.bytes.length > 900_000) throw new HttpError(413, 'Photo too large (max 900 KB after compression)');
   if (f.judge.bytes.length > 250_000 || f.thumb.bytes.length > 120_000) throw new HttpError(413, 'Preview images too large');
   const [{ n }] = await ctx.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM scene_library WHERE active`);
-  if (n >= MAX_LIBRARY) throw new HttpError(409, `The library holds ${MAX_LIBRARY} photos — remove some first`);
+  if (n >= MAX_LIBRARY) throw new HttpError(409, `You can have up to ${MAX_LIBRARY} photos — remove one to add another`);
   const [hs] = await ctx.db.query<any>(`SELECT storage_byte_cap, bytea_byte_cap FROM host_settings WHERE event_id=$1`, [eventId]);
   const caps = { storageByteCap: Number(hs.storage_byte_cap), byteaByteCap: Number(hs.bytea_byte_cap) };
   let full, judge, thumb;
@@ -86,17 +86,15 @@ export async function addLibraryScene(ctx: AppContext, eventId: string, rawTitle
 }
 
 export async function listLibrary(ctx: AppContext, eventId: string) {
-  const [rows, [hs]] = await Promise.all([
+  const [rows] = await Promise.all([
     ctx.db.query<any>(
       `SELECT sl.id, sl.title, sl.image_id, sl.thumb_image_id, sl.created_at,
               EXISTS(SELECT 1 FROM round_configs r WHERE r.event_id=$1 AND r.bank_item = 'lib:' || sl.id::text AND r.spin_at IS NOT NULL) AS used_here
        FROM scene_library sl WHERE sl.active ORDER BY sl.created_at`, [eventId]),
-    ctx.db.query<any>(`SELECT r1_builtin_scenes FROM host_settings WHERE event_id=$1`, [eventId]),
   ]);
   return {
     photos: rows.map((r) => ({ id: r.id, title: r.title, fullUrl: img(r.image_id), thumbUrl: img(r.thumb_image_id), usedHere: r.used_here })),
     builtin: ROUND1_SCENES.map((s) => ({ id: s.id, title: s.title, thumbUrl: sceneUrl(s.id, 'thumb') })),
-    includeBuiltin: !!hs?.r1_builtin_scenes,
     max: MAX_LIBRARY,
   };
 }

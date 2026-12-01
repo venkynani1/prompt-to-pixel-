@@ -50,7 +50,7 @@ export async function spin(ctx: AppContext, event: { id: string; phase: Phase },
   let sceneJson: string | null = null, wheelJson: string | null = null;
   if (roundNo === 1) {
     const usedIds = used.map((u) => u.bank_item).filter(Boolean) as string[];
-    const pool = await scenePool(ctx, !!s.r1_builtin_scenes);
+    const pool = await scenePool(ctx);
     const scene = pick(pool, pool.filter((x) => usedIds.includes(x.key)));
     bankItem = scene.key;
     title = scene.title;

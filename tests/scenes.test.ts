@@ -40,7 +40,6 @@ describe("the host's Round 1 photos", () => {
 
     let lib = (await host.json(`/api/events/${code}/host/scenes`)).body;
     expect(lib.photos.map((p: any) => p.title)).toEqual(['Marina sunrise', 'Office party']);
-    expect(lib.includeBuiltin).toBe(false);
     expect((await host.json(`/api/events/${code}/host/scenes/${ra.body.id}`, { method: 'PATCH', json: { title: 'Marina at sunrise' } })).status).toBe(200);
 
     // spin 1 and 2: both photos, no repeats, wheel holds only the photos
@@ -61,21 +60,12 @@ describe("the host's Round 1 photos", () => {
     const [turn] = await h.db.query<any>(`SELECT reference_judge_image_id FROM round_configs WHERE bank_item LIKE 'lib:%' LIMIT 1`);
     expect((await h.client().req(`/api/img/${turn.reference_judge_image_id}`)).status).toBe(403);
 
-    // built-ins can be mixed in: the wheel then shows 12 of the 13
-    await host.json(`/api/events/${code}/host/settings`, { method: 'PUT', json: { r1_builtin_scenes: true } });
-    await act(host, code, 'spin1');
-    let st = (await team.json(`/api/events/${code}/state`)).body;
-    expect(st.round.wheel).toHaveLength(12);
-    expect(st.round.wheel.map((w: any) => w.id)).toContain(st.round.sceneId);
-    await act(host, code, 'end');
-    await host.json(`/api/events/${code}/host/settings`, { method: 'PUT', json: { r1_builtin_scenes: false } });
-
     // removing a photo takes it off the wheel
     lib = (await host.json(`/api/events/${code}/host/scenes`)).body;
     const office = lib.photos.find((p: any) => p.title === 'Office party');
     await host.json(`/api/events/${code}/host/scenes/${office.id}`, { method: 'PATCH', json: { active: false } });
     await act(host, code, 'spin1');
-    st = (await team.json(`/api/events/${code}/state`)).body;
+    const st = (await team.json(`/api/events/${code}/state`)).body;
     expect(st.round.title).toBe('Marina at sunrise');
     expect(st.round.wheel).toHaveLength(1);
 
@@ -112,6 +102,36 @@ describe("the host's Round 1 photos", () => {
     expect(m.spins[0].sceneUrl).toMatch(/^\/api\/img\//);
     expect(m.spins[0].title).toBe('Marina sunrise');
     expect((await h.client().req(m.spins[0].sceneUrl)).status).toBe(200);
+  });
+
+  it('holds up to 15 photos and every spin stays within them, all 15 on the wheel', async () => {
+    const h = await makeHarness();
+    const { host, code } = await setup(h);
+    for (let i = 0; i < 15; i++) {
+      const r = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm(`Photo ${i + 1}`, `#${(i * 16 + 15).toString(16).padStart(2, '0')}3366`)).fd });
+      expect(r.status).toBe(200);
+    }
+    const sixteenth = await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('One too many', '#123456')).fd });
+    expect(sixteenth.status).toBe(409);
+    expect(sixteenth.body.error).toContain('15');
+    const lib = (await host.json(`/api/events/${code}/host/scenes`)).body;
+    expect(lib.photos).toHaveLength(15);
+    expect(lib.max).toBe(15);
+    const mine = new Set(lib.photos.map((p: any) => `lib:${p.id}`));
+    const landed = new Set<string>();
+    for (let i = 0; i < 15; i++) {
+      expect((await act(host, code, 'spin1')).status).toBe(200);
+      const st = (await host.json(`/api/events/${code}/state`)).body;
+      expect(st.round.wheel).toHaveLength(15);
+      expect(st.round.wheel.every((w: any) => mine.has(w.id))).toBe(true);
+      expect(mine.has(st.round.sceneId)).toBe(true);
+      landed.add(st.round.sceneId);
+      await act(host, code, 'end');
+    }
+    expect(landed.size).toBe(15); // every photo once before any repeat
+    // removing one frees a slot
+    await host.json(`/api/events/${code}/host/scenes/${lib.photos[0].id}`, { method: 'PATCH', json: { active: false } });
+    expect((await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('Replacement', '#654321')).fd })).status).toBe(200);
   });
 
   it('with no photos the built-in scenes are used, as before', async () => {

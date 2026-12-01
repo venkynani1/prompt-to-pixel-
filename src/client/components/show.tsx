@@ -28,7 +28,7 @@ export function useFrameNow(offset: number, active: boolean) {
 
 const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3.2);
 
-/** The prize wheel: up to 12 scene thumbnails (the host's photos or the built-in scenes); lands on the chosen scene exactly when the server says. */
+/** The prize wheel: up to 15 scene thumbnails (the host's photos, or the built-in scenes if there are none); lands on the chosen scene exactly when the server says. */
 export function SceneWheel({ round, now, size = 520 }: { round: PublicRound; now: number; size?: number }) {
   const items = round.wheel?.length ? round.wheel : ROUND1_SCENES.map((s) => ({ id: s.id, thumb: sceneUrl(s.id, 'thumb') }));
   const n = items.length;
@@ -37,7 +37,8 @@ export function SceneWheel({ round, now, size = 520 }: { round: PublicRound; now
   const p = easeOut((now - start) / Math.max(1, end - start));
   const finalAngle = 360 * 6 + (360 - target * (360 / n));
   const angle = finalAngle * p;
-  const R = size / 2, thumb = size * 0.17;
+  // thumbnails shrink as slices get narrower so up to 15 photos never overlap
+  const R = size / 2, thumb = Math.min(size * 0.17, ((2 * Math.PI * R * 0.68) / n) * 0.82);
   return (
     <div className="relative mx-auto" style={{ width: size, height: size }} aria-label="Spinning wheel">
       <div className="absolute left-1/2 -top-3 z-10 -translate-x-1/2 h-0 w-0 border-x-[18px] border-t-[34px] border-x-transparent border-t-paper drop-shadow" />

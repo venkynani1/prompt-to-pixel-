@@ -455,7 +455,6 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       request_daily_cap: z.number().int().min(1000).max(100000).optional(),
       max_submissions_per_round: z.number().int().min(1).max(5).optional(),
       host_judges_next: z.boolean().optional(),
-      r1_builtin_scenes: z.boolean().optional(),
       r1_preview_sec: z.number().int().min(3).max(30).optional(),
       r1_duration_sec: z.number().int().min(60).max(1800).optional(),
       r2_duration_sec: z.number().int().min(60).max(1800).optional(),
