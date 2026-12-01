@@ -1,6 +1,7 @@
 import type { AppContext } from './context';
 import { autoClose, CURRENT_TURN } from './game';
 import { requestEstimate } from './usage';
+import { sceneOf } from './scenes';
 import { PHASE_ORDER, type LeaderRow, type Phase, type StateResponse } from '../shared/types';
 
 export const idx = (p: Phase) => PHASE_ORDER.indexOf(p);
@@ -11,13 +12,17 @@ export const idx = (p: Phase) => PHASE_ORDER.indexOf(p);
  * told to watch the big screen for the spin). Budget pressure stretches every interval.
  */
 export function pollInterval(phase: Phase, role: 'team' | 'host' | 'projector' | 'anon', waitingForScore: boolean, requestsToday: number, requestCap: number): number {
+  // Phones must notice the host's next step within a few seconds (a new spin, "end now", scores shown),
+  // otherwise the app feels stuck. ~30 teams at one poll per 4–5 s is ~25k Worker requests an hour,
+  // well inside the free 100k/day for an event; the budget pressure below stretches it if a day runs long.
   let ms: number;
   if (role === 'host' || role === 'projector') ms = 2500;
-  else if (phase === 'lobby') ms = 8_000;
-  else if (phase.endsWith('_open')) ms = 15_000;
-  else if (phase.endsWith('_judging')) ms = waitingForScore ? 6_000 : 8_000;
-  else if (phase.endsWith('_results')) ms = 8_000;
+  else if (phase === 'lobby') ms = 5_000;
+  else if (phase.endsWith('_open')) ms = 5_000;
+  else if (phase.endsWith('_judging')) ms = 4_000;
+  else if (phase.endsWith('_results')) ms = 4_000;
   else ms = 20_000;
+  void waitingForScore;
   const pressure = requestCap > 0 ? requestsToday / requestCap : 0;
   if (pressure > 0.9) ms *= 4; else if (pressure > 0.7) ms *= 2;
   return ms;
@@ -41,7 +46,7 @@ export async function loadEventHead(ctx: AppContext, code: string, v: Viewer) {
   return rows[0] ?? null;
 }
 
-const LEADERBOARD_SQL = `
+export const LEADERBOARD_SQL = `
   SELECT t.id AS team_id, t.name,
          sum(s.score_total) FILTER (WHERE r.round_no=1)::float AS r1,
          sum(s.score_total) FILTER (WHERE r.round_no=2)::float AS r2,
@@ -90,7 +95,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     { text: phase === 'lobby'
       ? `SELECT team_no, name, joined_at IS NOT NULL AS joined FROM teams WHERE event_id=$1 AND NOT disabled ORDER BY team_no NULLS LAST, created_at`
       : `SELECT 1 WHERE false AND $1::uuid IS NOT NULL`, params: [head.id] },
-    { text: `SELECT t.name, t.team_no, t.named, s.id, s.round_id, r.round_no, r.revealed_at IS NOT NULL AS revealed, s.status,
+    { text: `SELECT t.name, t.team_no, t.named, t.selfie_image_id, s.id, s.round_id, r.round_no, r.revealed_at IS NOT NULL AS revealed, s.status,
                     s.thumb_image_id, s.score_total, s.submitted_at, er.criteria, er.feedback
              FROM teams t
              LEFT JOIN submissions s ON s.team_id=t.id AND s.status<>'superseded'
@@ -120,7 +125,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     round: r ? {
       turnId: r.id, roundNo: r.round_no, seq: r.seq, title: r.title, brief: r.brief, durationSec: r.duration_sec,
       spinAt: iso(r.spin_at), previewFrom: iso(r.preview_from), previewUntil: iso(r.preview_until), deadlineAt: iso(r.deadline_at),
-      sceneId: r.bank_item, concepts: r.concepts ?? [], revealed: !!r.revealed_at, judgeMode: r.judge_mode ?? 'ai',
+      sceneId: r.bank_item, scene: sceneOf(r), wheel: r.wheel ?? null, concepts: r.concepts ?? [], revealed: !!r.revealed_at, judgeMode: r.judge_mode ?? 'ai',
     } : null,
     progress: r ? progRows[0] as any : null,
     leaderboard: anyRevealed ? board : null,
@@ -130,7 +135,7 @@ export async function buildState(ctx: AppContext, code: string, v: Viewer, ifNon
     const m = meRows[0];
     const mine = board.find((b) => b.teamId === head.my_team_id);
     body.me = {
-      teamId: head.my_team_id, name: m.name, teamNo: m.team_no, named: m.named,
+      teamId: head.my_team_id, name: m.name, teamNo: m.team_no, named: m.named, hasSelfie: !!m.selfie_image_id,
       total: mine?.total ?? 0, rank: anyRevealed ? mine?.rank ?? null : null,
       current: m.id ? {
         id: m.id, turnId: m.round_id, roundNo: m.round_no,

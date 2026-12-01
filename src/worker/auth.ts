@@ -5,6 +5,8 @@ import { audit, HttpError } from './game';
 export const TEAM_COOKIE = 'p2p_team';
 export const HOST_COOKIE = 'p2p_host';
 const SESSION_HOURS = 14;
+/** The same host password for every event (organiser's choice). Used to reopen a running game's console on another device. */
+export const HOST_PASSWORD = '1234567890';
 
 export function readCookie(header: string | null | undefined, name: string): string | null {
   if (!header) return null;

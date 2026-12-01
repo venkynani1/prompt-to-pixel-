@@ -44,10 +44,11 @@ describe('helpers', () => {
     expect(backoffSeconds(20, 0.5)).toBe(300);
   });
   it('adaptive polling: slow while live, faster for screens, backs off under budget pressure', () => {
-    expect(pollInterval('r1_open', 'team', false, 0, 85000)).toBe(15000);
+    expect(pollInterval('r1_open', 'team', false, 0, 85000)).toBe(5000);
+    expect(pollInterval('r1_results', 'team', false, 0, 85000)).toBe(4000);
     expect(pollInterval('r1_open', 'projector', false, 0, 85000)).toBe(2500);
-    expect(pollInterval('lobby', 'team', false, 0, 85000)).toBe(8000);
-    expect(pollInterval('r1_open', 'team', false, 80000, 85000)).toBe(60000);
+    expect(pollInterval('lobby', 'team', false, 0, 85000)).toBe(5000);
+    expect(pollInterval('r1_open', 'team', false, 80000, 85000)).toBe(20000); // budget pressure stretches it
   });
   it('PIN hashing round-trips', async () => {
     const h = await hashSecret('4826', 1000);

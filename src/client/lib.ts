@@ -3,14 +3,28 @@ import type { StateResponse } from '../shared/types';
 
 export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 
-export async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+/** fetch that gives up after `ms` — on venue Wi-Fi a request can hang forever, which freezes the screen. */
+export async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 15_000): Promise<Response> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...init, signal: ctl.signal }); }
+  catch (e) {
+    if (ctl.signal.aborted) throw new ApiError(0, 'The network is slow right now — please try again.');
+    throw new ApiError(0, navigator.onLine === false ? 'You are offline — check your Wi-Fi or mobile data.' : 'Could not reach the game — please try again.');
+  } finally { window.clearTimeout(t); }
+}
+
+export async function api<T = any>(path: string, init: RequestInit & { json?: unknown; timeoutMs?: number } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   let body = init.body;
   if (init.json !== undefined) { headers.set('content-type', 'application/json'); body = JSON.stringify(init.json); }
-  const res = await fetch(path, { ...init, body, headers, credentials: 'same-origin' });
+  // uploads (FormData) get longer: a phone photo on a busy network can take a while
+  const ms = init.timeoutMs ?? (body instanceof FormData ? 90_000 : 20_000);
+  const res = await fetchWithTimeout(path, { ...init, body, headers, credentials: 'same-origin' }, ms);
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`);
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* e.g. a proxy error page */ }
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? (res.status >= 500 ? 'The server is busy — please try again in a moment.' : `Request failed (${res.status})`));
   return data as T;
 }
 
@@ -28,15 +42,20 @@ export function useEventState(code: string, opts: { pk?: string; keepAliveHidden
   const failures = useRef(0);
   const best = useRef({ rtt: Infinity, at: 0 });
   const stopped = useRef(false);
+  const inFlight = useRef(false);
+  const again = useRef(false);
 
-  const poll = useCallback(async () => {
+  const poll = useCallback(async (): Promise<void> => {
+    // one request at a time: a second trigger (focus + online + refresh) just asks for one more poll afterwards
+    if (inFlight.current) { again.current = true; return; }
+    inFlight.current = true;
     window.clearTimeout(timer.current);
     let next = 10_000;
     try {
       const t0 = Date.now();
-      const res = await fetch(`/api/events/${code}/state${opts.pk ? `?pk=${encodeURIComponent(opts.pk)}` : ''}`, {
+      const res = await fetchWithTimeout(`/api/events/${code}/state${opts.pk ? `?pk=${encodeURIComponent(opts.pk)}` : ''}`, {
         credentials: 'same-origin', headers: etag.current ? { 'if-none-match': etag.current } : {},
-      });
+      }, 8_000);
       next = Number(res.headers.get('x-poll-ms')) || next;
       if (res.status === 304) { failures.current = 0; }
       else if (res.ok) {
@@ -55,13 +74,15 @@ export function useEventState(code: string, opts: { pk?: string; keepAliveHidden
       } else {
         const j = await res.json().catch(() => ({}));
         setError(j.error ?? `Server returned ${res.status}`);
+        if (res.status >= 500) next = 3_000;
       }
     } catch {
       failures.current++;
-      setError('Connection lost — retrying');
-      next = Math.min(30_000, 3000 * 2 ** failures.current);
-    }
+      setError('Connection lost — reconnecting…');
+      next = Math.min(8_000, 1000 * 2 ** failures.current); // retry fast; a slow request already timed out
+    } finally { inFlight.current = false; }
     if (stopped.current) return;
+    if (again.current) { again.current = false; return poll(); }
     if (document.hidden && !opts.keepAliveHidden) return; // resumes on visibilitychange
     timer.current = window.setTimeout(poll, next * (0.9 + Math.random() * 0.2));
   }, [code, opts.pk, opts.keepAliveHidden]);
@@ -69,9 +90,17 @@ export function useEventState(code: string, opts: { pk?: string; keepAliveHidden
   useEffect(() => {
     stopped.current = false;
     poll();
+    // come back instantly when the phone wakes, the tab is focused again, or the network returns
     const onVis = () => { if (!document.hidden) poll(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { stopped.current = true; window.clearTimeout(timer.current); document.removeEventListener('visibilitychange', onVis); };
+    window.addEventListener('online', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      stopped.current = true; window.clearTimeout(timer.current);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', onVis);
+      window.removeEventListener('focus', onVis);
+    };
   }, [poll]);
 
   // poll right after the server deadline so the phase flips without waiting a full interval
@@ -173,3 +202,31 @@ export async function prepareImage(file: File, targetBytes = 480_000): Promise<P
 }
 
 export function kb(n: number) { return `${Math.round(n / 1000)} KB`; }
+
+/** Team selfie for the event pass: oriented, max 1280 px, ~350 KB. */
+export async function prepareSelfie(file: File): Promise<{ blob: Blob; previewUrl: string }> {
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic)$/i.test(file.name)) throw new Error('Choose a photo');
+  let bmp: ImageBitmap;
+  try { bmp = await loadBitmap(file); } catch { throw new Error('Could not read that photo. Try taking it again, or pick a JPEG/PNG.'); }
+  let side = 1280, q = 0.85, blob: Blob;
+  for (;;) {
+    blob = await encode(canvasFor(bmp, side), q);
+    if (blob.size <= 380_000 || side <= 640) break;
+    if (q > 0.7) q -= 0.08; else { side = Math.round(side * 0.8); q = 0.82; }
+  }
+  bmp.close();
+  return { blob, previewUrl: URL.createObjectURL(blob) };
+}
+
+/** Warm the browser cache so an image appears instantly when it is needed (e.g. the 8-second scene preview). */
+const warmed = new Set<string>();
+export function preloadImages(urls: (string | null | undefined)[]) {
+  for (const u of urls) {
+    if (!u || warmed.has(u)) continue;
+    warmed.add(u);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = u;
+    img.decode?.().catch(() => warmed.delete(u));
+  }
+}

@@ -4,10 +4,10 @@ A two-round AI image challenge for corporate events. Teams write prompts in any 
 
 | Round | What happens | Judged on (points per spin) |
 |---|---|---|
-| 1 · Scene Recall | A wheel picks one of 12 original movie scenes. It shows for ~8 s, then hides. Teams recreate it from memory with any AI image generator (4–5 min). Spin as many scenes as you like. | composition 25, subject 25, colour & lighting 20, style 15, detail 15 |
+| 1 · Scene Recall | A wheel picks one of the host's own photos (up to 15; the 11 built-in movie scenes are used if none are uploaded). It shows for ~8 s, then hides. Teams recreate it from memory with any AI image generator (4–5 min). Spin as many scenes as you like. | composition 25, subject 25, colour & lighting 20, style 15, detail 15 |
 | 2 · Movie Mashup | Three reels pick a genre, a hero and a setting. Teams design that movie's poster. | each pick 15 × 3, fusion 20, creativity 15, visual quality 20 |
 
-Teams join BID WARS style: scan one QR code, tap a free team number, name the team and make up their own PIN (teammates join with that PIN). The host console is one big "next step" button.
+The host link opens straight on **Create a new event** (the host password is fixed: `1234567890`). One person per team scans the QR code, registers the team (names, college, a PIN), takes a team selfie and gets a downloadable **team event pass**. After the final standings each team can **download its memories** (pass, scorecard, every image beside the original with scores and remarks), **share** them with teammates by QR code, and **copy a LinkedIn post** personalised with the event, team and position. The host console is one big "next step" button.
 
 The rules are a **draft** (see `src/shared/rubrics.ts`), written from scratch — review them with the organisers.
 
@@ -46,7 +46,7 @@ The rules are a **draft** (see `src/shared/rubrics.ts`), written from scratch �
 
 | | |
 |---|---|
-| `npm test` | 31 unit and integration tests against a real Postgres (PGlite) |
+| `npm test` | 41 unit and integration tests against a real Postgres (PGlite) |
 | `npm run build` | Type-check and build |
 | `npm run setup` | One-time free-tier deployment ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)) |
 | `npm run benchmark` | Real Workers AI model benchmark → `docs/reports/BENCHMARK.md` |

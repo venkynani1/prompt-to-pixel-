@@ -15,6 +15,8 @@ import {
   addBonus, hostScore, removeBonus,
 } from './game';
 import { buildState, idx } from './state';
+import { loadMemories, registerTeamProfile, setSelfie, teamProfile } from './team';
+import { addLibraryScene, listLibrary, sceneOf, updateLibraryScene } from './scenes';
 import type { ContentType } from './storage';
 import { todayUsage } from './usage';
 import { PHASE_ORDER, type Phase } from '../shared/types';
@@ -195,6 +197,38 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     return c.json({ name: await renameTeam(c.get('ctx'), event.id, teamId, b.name) });
   });
 
+  // ───────────── registration (one person per team) → selfie → event pass ─────────────
+  app.post('/events/:code/register-team', async (c) => {
+    const e = await eventByCode(c);
+    if (e.phase === 'final' || e.phase === 'closed') throw new HttpError(409, 'This game has finished');
+    const b = await body(c, z.object({
+      teamName: z.string().max(64), leadName: z.string().max(80), members: z.array(z.string().max(80)).max(10).default([]),
+      college: z.string().max(120).optional(), pin: z.string().max(8),
+    }));
+    const ctx = c.get('ctx');
+    const r = await registerTeamProfile(ctx, e, b);
+    const token = await (await import('./auth')).createSession(ctx, e.id, 'team', r.teamId);
+    c.header('set-cookie', sessionCookie(TEAM_COOKIE, token, secure(c)));
+    return c.json(r);
+  });
+
+  app.post('/events/:code/selfie', async (c) => {
+    const { event, teamId } = await requireTeam(c);
+    if (Number(c.req.header('content-length') ?? 0) > 1_000_000) throw new HttpError(413, 'Photo too large');
+    const form = await c.req.formData();
+    const photo = await readImage(form.get('photo'), 'Photo');
+    return c.json(await setSelfie(c.get('ctx'), event.id, teamId, photo));
+  });
+
+  /** The logged-in team's profile (for the pass) and its memories key. */
+  app.get('/events/:code/team', async (c) => {
+    const { teamId } = await requireTeam(c);
+    return c.json(await teamProfile(c.get('ctx'), teamId));
+  });
+
+  /** Post-game memories: anyone holding the team's key (logged-in team or teammates via the share QR). */
+  app.get('/memories/:key', async (c) => c.json(await loadMemories(c.get('ctx'), c.req.param('key'))));
+
   // ───────────── active event (no codes to type anywhere) ─────────────
   app.get('/active', async (c) => {
     const [e] = await c.get('ctx').db.query<any>(`SELECT code, name FROM events WHERE active LIMIT 1`);
@@ -207,19 +241,27 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     const id = c.req.param('id');
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Not found');
     const [m] = await ctx.db.query<any>(
-      `SELECT i.kind, i.event_id, i.sha256, e.projector_key, s.team_id, (r.revealed_at IS NOT NULL) AS revealed
+      `SELECT i.kind, i.event_id, i.sha256, e.projector_key, coalesce(s.team_id, st.id) AS team_id, (r.revealed_at IS NOT NULL) AS revealed,
+              coalesce(owner.memory_key, st.memory_key) AS memory_key,
+              EXISTS(SELECT 1 FROM scene_library sl WHERE i.id IN (sl.image_id, sl.thumb_image_id)) AS library_scene
        FROM images i JOIN events e ON e.id=i.event_id
        LEFT JOIN submissions s ON (s.image_id=i.id OR s.thumb_image_id=i.id)
        LEFT JOIN round_configs r ON r.id=s.round_id
+       LEFT JOIN teams owner ON owner.id=s.team_id
+       LEFT JOIN teams st ON st.selfie_image_id=i.id
        WHERE i.id=$1`, [id]);
     if (!m) throw new HttpError(404, 'Not found');
     const host = await sessionFor(ctx, readCookie(c.req.header('cookie'), HOST_COOKIE), 'host');
-    let allowed = !!host && host.event_id === m.event_id;
-    if (!allowed && (m.kind === 'submission' || m.kind === 'thumb')) {
+    // Round 1 library photos: shown on every screen once spun, so served to anyone holding the
+    // unguessable URL (the same exposure as the built-in /bank scenes). Judge copies stay private.
+    let allowed = m.library_scene || (!!host && host.event_id === m.event_id);
+    const mk = c.req.query('mk');
+    if (!allowed && mk && m.memory_key && ['submission', 'thumb', 'selfie'].includes(m.kind)) allowed = safeEqual(mk, m.memory_key);
+    if (!allowed && (m.kind === 'submission' || m.kind === 'thumb' || m.kind === 'selfie')) {
       const team = await sessionFor(ctx, readCookie(c.req.header('cookie'), TEAM_COOKIE), 'team');
       const isTeam = !!team && team.event_id === m.event_id;
       const isProjector = !!c.req.query('pk') && safeEqual(c.req.query('pk')!, m.projector_key);
-      allowed = (isTeam && team!.team_id === m.team_id) || ((isTeam || isProjector) && m.revealed);
+      allowed = (isTeam && team!.team_id === m.team_id) || (m.kind !== 'selfie' && (isTeam || isProjector) && m.revealed);
     }
     if (!allowed) throw new HttpError(403, 'Not allowed');
     if (c.req.header('if-none-match') === `"${m.sha256}"`) return c.body(null, 304);
@@ -242,7 +284,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     const roundNo = Number(c.req.query('round') ?? 0);
     const rows = await ctx.db.query<any>(
       `SELECT s.id, t.name, s.image_id, s.thumb_image_id, s.score_total, s.prompt_text, er.feedback, er.criteria,
-              r.id AS turn_id, r.round_no, r.seq, r.title, r.bank_item, r.concepts
+              r.id AS turn_id, r.round_no, r.seq, r.title, r.bank_item, r.concepts, r.scene
        FROM submissions s JOIN teams t ON t.id=s.team_id JOIN round_configs r ON r.id=s.round_id
        LEFT JOIN evaluation_results er ON er.submission_id=s.id AND er.is_published
        WHERE r.event_id=$1 AND s.status='scored' AND NOT t.disabled
@@ -253,7 +295,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     return c.json(rows.map((r) => ({
       id: r.id, team: r.name, score: Number(r.score_total), prompt: r.prompt_text, feedback: r.feedback, criteria: r.criteria,
       imageUrl: `/api/img/${r.image_id}${q}`, thumbUrl: `/api/img/${r.thumb_image_id}${q}`,
-      turnId: r.turn_id, roundNo: r.round_no, seq: r.seq, title: r.title, sceneId: r.bank_item, concepts: r.concepts ?? [],
+      turnId: r.turn_id, roundNo: r.round_no, seq: r.seq, title: r.title, sceneId: r.bank_item, sceneUrl: sceneOf(r)?.full ?? null, concepts: r.concepts ?? [],
     })));
   });
 
@@ -267,7 +309,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     const ctx = c.get('ctx');
     const e = await activeEvent(c);
     const s = await sessionFor(ctx, readCookie(c.req.header('cookie'), HOST_COOKIE), 'host');
-    return c.json({ hasEvent: !!e, name: e?.name ?? null, code: e?.code ?? null, loggedIn: !!e && !!s && s.event_id === e.id });
+    return c.json({ hasEvent: !!e, name: e?.name ?? null, code: e?.code ?? null, phase: e?.phase ?? null, loggedIn: !!e && !!s && s.event_id === e.id });
   });
 
   app.post('/host/login', async (c) => {
@@ -279,16 +321,21 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     return c.json({ ok: true, code: e.code });
   });
 
-  /** Create the first event (anyone, only while none exists) or a fresh one (logged-in host of the current event). */
+  /**
+   * Create a new event straight from the host link (no password to type; every event uses HOST_PASSWORD).
+   * If another game is active and this browser isn't its host, the caller must confirm replacing it.
+   */
   app.post('/host/start', async (c) => {
     const ctx = c.get('ctx');
-    const b = await body(c, z.object({ name: z.string().min(2).max(80), password: z.string().min(6).max(128), teams: z.number().int().min(1).max(120).default(20) }));
+    const b = await body(c, z.object({ name: z.string().min(2).max(80), teams: z.number().int().min(1).max(120).default(20), replace: z.boolean().default(false) }));
     const current = await activeEvent(c);
-    if (current) {
+    if (current && !b.replace) {
       const s = await sessionFor(ctx, readCookie(c.req.header('cookie'), HOST_COOKIE), 'host');
-      if (!s || s.event_id !== current.id) throw new HttpError(401, 'Log in to the current event before starting a new one');
+      if (!s || s.event_id !== current.id) {
+        return c.json({ error: `"${current.name}" is the current game. Creating a new one closes it for players (its results are kept).`, needsConfirm: true, current: current.name }, 409);
+      }
     }
-    const ev = await startEvent(ctx, b.name, b.password);
+    const ev = await startEvent(ctx, b.name);
     await ensureTeams(ctx, ev.id, b.teams);
     const token = await (await import('./auth')).createSession(ctx, ev.id, 'host', null);
     c.header('set-cookie', sessionCookie(HOST_COOKIE, token, secure(c)));
@@ -311,6 +358,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       { text: `SELECT id, round_no, seq, title, bank_item, concepts, spin_at, preview_from, preview_until, deadline_at, revealed_at, locked_model, locked_mode, judge_mode
                FROM round_configs WHERE event_id=$1 AND spin_at IS NOT NULL ORDER BY spin_at DESC`, params: [e.id] },
       { text: `SELECT t.id, t.team_no, t.name, t.named, t.disabled, t.joined_at, c.pin_plain, c.locked_until,
+                 t.lead_name, t.members, t.college, t.selfie_image_id,
                  (SELECT count(*)::int FROM auth_sessions a WHERE a.team_id=t.id AND NOT a.revoked AND a.expires_at>now()) AS sessions
                FROM teams t JOIN team_credentials c ON c.team_id=t.id WHERE t.event_id=$1 ORDER BY t.team_no NULLS LAST, t.created_at`, params: [e.id] },
       { text: `SELECT s.id, s.team_id, t.name AS team, s.round_id AS turn_id, r.round_no, s.status, s.flags, s.score_total, s.submitted_at, s.scored_at,
@@ -331,7 +379,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       event: { id: e.id, code: e.code, name: e.name, phase: e.phase, registrationOpen: e.registration_open, projectorKey: e.projector_key },
       settings: s,
       turns,
-      teams,
+      teams: teams.map((t: any) => ({ ...t, selfie_url: t.selfie_image_id ? `/api/img/${t.selfie_image_id}` : null })),
       submissions: subs.map((x: any) => ({ ...x, thumb_url: `/api/img/${x.thumb_image_id}`, image_url: `/api/img/${x.image_id}` })),
       audit: auditRows,
       models: MODELS,
@@ -418,6 +466,31 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       `UPDATE host_settings SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE event_id=$1`,
       [e.id, ...keys.map((k) => b[k])]);
     await audit(ctx, e.id, 'host', 'settings', b);
+    return c.json({ ok: true });
+  });
+
+  // ───────────── the host's Round 1 photos (shared by every event) ─────────────
+  app.get('/events/:code/host/scenes', async (c) => {
+    const e = await requireHost(c);
+    return c.json(await listLibrary(c.get('ctx'), e.id));
+  });
+  app.post('/events/:code/host/scenes', async (c) => {
+    const e = await requireHost(c);
+    if (Number(c.req.header('content-length') ?? 0) > 2_000_000) throw new HttpError(413, 'Upload too large');
+    const form = await c.req.formData();
+    const full = await readImage(form.get('full'), 'Full');
+    const judge = await readImage(form.get('judge'), 'Judge');
+    const thumb = await readImage(form.get('thumb'), 'Thumbnail');
+    return c.json(await addLibraryScene(c.get('ctx'), e.id, String(form.get('title') ?? ''), {
+      full: { ...full, width: Number(form.get('width')) || undefined, height: Number(form.get('height')) || undefined }, judge, thumb,
+    }));
+  });
+  app.patch('/events/:code/host/scenes/:id', async (c) => {
+    const e = await requireHost(c);
+    const id = c.req.param('id');
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Photo not found');
+    const b = await body(c, z.object({ title: z.string().max(80).optional(), active: z.boolean().optional() }));
+    await updateLibraryScene(c.get('ctx'), e.id, id, b);
     return c.json({ ok: true });
   });
 

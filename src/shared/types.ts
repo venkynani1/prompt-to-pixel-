@@ -36,7 +36,9 @@ export interface PublicRound {
   previewFrom: string;     // wheel stops → scene / concepts shown
   previewUntil: string;    // round 1: scene hidden; uploads open
   deadlineAt: string;
-  sceneId: string | null;  // round 1 scene (bank id)
+  sceneId: string | null;  // round 1 scene (bank id, or 'lib:<uuid>' for the host's photos)
+  scene: { full: string; thumb: string } | null;  // round 1: image URLs of the picked scene
+  wheel: { id: string; thumb: string }[] | null;  // round 1: the scenes on this spin's wheel
   concepts: string[];      // round 2 [genre, hero, setting]
   revealed: boolean;
   judgeMode: 'ai' | 'host'; // who scores this spin
@@ -75,7 +77,7 @@ export interface StateResponse {
   leaderboard: LeaderRow[] | null;   // revealed scores only
   teams?: { no: number | null; name: string; joined: boolean }[];  // lobby roll-call
   me?: {
-    teamId: string; name: string; teamNo: number | null; named: boolean;
+    teamId: string; name: string; teamNo: number | null; named: boolean; hasSelfie: boolean;
     current: MySubmission | null;       // my entry for the current spin
     total: number; rank: number | null;
   };
