@@ -441,8 +441,9 @@ function Teams({ ov, code, act }: { ov: any; code: string; act: Act }) {
             <p className="font-bold truncate">{t.joined_at ? t.name : 'Free'}</p>
             {t.joined_at && (t.lead_name || t.members?.length > 0) && <p className="text-muted truncate" title={[t.lead_name, ...(t.members ?? [])].filter(Boolean).join(', ')}>{[t.lead_name, ...(t.members ?? [])].filter(Boolean).join(', ')}</p>}
             {t.joined_at && (t.selfie_url ? <a href={t.selfie_url} target="_blank" rel="noreferrer" className="underline text-muted">Team selfie</a> : <p className="text-warn">No selfie yet</p>)}
+            {t.recovery_pin && <p className="tabular-nums">Recovery PIN <b className="display tracking-wider">{t.recovery_pin}</b></p>}
             {t.pin_plain && <p className="text-warn tabular-nums">New PIN {t.pin_plain}</p>}
-            {t.joined_at && <button className="underline text-muted" onClick={() => act(() => api(`/api/events/${code}/host/teams/${t.id}/new-pin`, { method: 'POST' }),
+            {t.joined_at && !t.recovery_pin && <button className="underline text-muted" onClick={() => act(() => api(`/api/events/${code}/host/teams/${t.id}/new-pin`, { method: 'POST' }),
               `Team ${t.team_no} has a new PIN — it's shown on its card. Tell the team.`)}>Forgot PIN?</button>}
           </li>
         ))}

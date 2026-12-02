@@ -78,6 +78,7 @@ export function PassView({ profile, onClose, closeLabel = 'Continue' }: { profil
   }, [profile]);
   return (
     <section className="mt-8 grid gap-5 justify-items-center">
+      {profile.recoveryPin && <RecoveryPinCard pin={profile.recoveryPin} />}
       <p className="text-muted">Your team event pass</p>
       {url
         ? <img src={url} alt={`Event pass for ${profile.name}, team ${profile.teamNo}: ${teamMembers(profile).join(', ')}`} className="w-full max-w-sm rounded-[22px] shadow-[0_0_40px_rgba(90,134,255,.35)]" />
@@ -87,5 +88,27 @@ export function PassView({ profile, onClose, closeLabel = 'Continue' }: { profil
         <button className="btn text-lg" onClick={onClose}>{closeLabel}</button>
       </div>
     </section>
+  );
+}
+
+const spaced = (pin: string) => `${pin.slice(0, 3)} ${pin.slice(3)}`;
+
+/** Shown right after the selfie: the code that gets the team back in from any phone. Not printed on the pass (passes get shared). */
+export function RecoveryPinCard({ pin }: { pin: string }) {
+  return (
+    <div className="w-full rounded-2xl bg-panel p-5 ring-2 ring-warn grid gap-2 text-center">
+      <p className="font-bold">Your team's recovery PIN</p>
+      <p className="display text-6xl font-extrabold tabular-nums tracking-[0.12em] rgb-split" aria-label={`Recovery PIN ${pin.split('').join(' ')}`}>{spaced(pin)}</p>
+      <p className="text-sm text-muted">Take a screenshot or write it down, and tell your teammates. If you are ever out of the game: scan the QR code again → <b className="text-paper">Rejoin</b> → type this PIN. Your team, images and scores are kept.</p>
+    </div>
+  );
+}
+
+/** Always at the bottom of the game screen, so the PIN can be read off the phone at any time. */
+export function RecoveryPinFooter({ pin }: { pin: string }) {
+  return (
+    <p className="mt-12 border-t border-panel-2 pt-4 text-sm text-muted">
+      Out of the game? Scan the QR → <b className="text-paper">Rejoin</b> → recovery PIN <b className="display text-paper tabular-nums tracking-wider">{spaced(pin)}</b>
+    </p>
   );
 }

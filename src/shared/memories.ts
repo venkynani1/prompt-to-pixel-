@@ -14,6 +14,7 @@ export interface TeamProfile {
   college: string | null;
   selfieUrl: string | null;
   memoryKey: string | null;
+  recoveryPin?: string | null; // only in the logged-in team's own profile, never in memories
   event: { code: string; name: string; date: string; phase: string };
 }
 

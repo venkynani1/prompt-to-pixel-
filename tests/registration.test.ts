@@ -15,7 +15,7 @@ async function createEvent(h: H, teams = 2, name = 'Prompt to Pixel') {
 }
 
 const reg = (over: Record<string, unknown> = {}) => ({
-  teamName: 'Pixel Pirates', leadName: 'Asha Kumar', members: ['Ravi S', 'Meena R', ''], college: 'Anna University', pin: '4826', ...over,
+  teamName: 'Pixel Pirates', leadName: 'Asha Kumar', members: ['Ravi S', 'Meena R', ''], college: 'Anna University', ...over,
 });
 
 async function register(h: H, code: string, over: Record<string, unknown> = {}) {
@@ -66,7 +66,6 @@ describe('one registration per team', () => {
 
     expect((await register(h, code, { teamName: 'pixel pirates' })).r.status).toBe(409);
     expect((await register(h, code, { teamName: 'Team 2' })).r.status).toBe(400);
-    expect((await register(h, code, { teamName: 'Ok Name', pin: '1111' })).r.status).toBe(400);
     expect((await register(h, code, { teamName: 'Ok Name', leadName: 'X' })).r.status).toBe(400);
     expect((await register(h, code, { teamName: 'Ok Name', members: ['A1', 'B2', 'C3', 'D4', 'E5', 'F6'] })).r.status).toBe(400);
 
@@ -78,9 +77,10 @@ describe('one registration per team', () => {
     expect(ov.teams.filter((t: any) => t.joined_at)).toHaveLength(4);
     expect(ov.teams.find((t: any) => t.team_no === 1)).toMatchObject({ lead_name: 'Asha Kumar', college: 'Anna University', selfie_url: null });
 
-    // a teammate can still log back in with team number + PIN
+    // a teammate (or the same person on a new phone) rejoins with the recovery PIN
+    expect(a.r.body.recoveryPin).toMatch(/^\d{6}$/);
     const phone2 = h.client();
-    expect((await phone2.json(`/api/events/${code}/join`, { method: 'POST', json: { teamNo: 1, pin: '4826' } })).status).toBe(200);
+    expect((await phone2.json(`/api/events/${code}/rejoin`, { method: 'POST', json: { recoveryPin: a.r.body.recoveryPin } })).status).toBe(200);
     expect((await phone2.json(`/api/events/${code}/state`)).body.me.name).toBe('Pixel Pirates');
 
     await act(host, code, 'final');
@@ -93,7 +93,7 @@ describe('team selfie → event pass', () => {
     const h = await makeHarness();
     const { host, code } = await createEvent(h, 2);
     const a = await register(h, code);
-    const b = await register(h, code, { teamName: 'Neon Ninjas', pin: '5937' });
+    const b = await register(h, code, { teamName: 'Neon Ninjas' });
     const fd = new FormData();
     fd.set('photo', new Blob([await webp('#33aa77', 320, 240)], { type: 'image/webp' }), 'selfie.webp');
     const up = await a.c.json(`/api/events/${code}/selfie`, { method: 'POST', body: fd });
@@ -112,6 +112,58 @@ describe('team selfie → event pass', () => {
     bad.set('photo', new Blob([new TextEncoder().encode('not an image')], { type: 'image/png' }), 'x.png');
     expect((await a.c.json(`/api/events/${code}/selfie`, { method: 'POST', body: bad })).status).toBe(415);
     expect((await h.client().json(`/api/events/${code}/selfie`, { method: 'POST', body: fd })).status).toBe(401);
+  });
+});
+
+describe('recovery PIN: rejoin after falling out of the game', () => {
+  it('every team gets its own 6-digit PIN; it rejoins from any phone, mid-game, with everything kept', async () => {
+    const h = await makeHarness();
+    const { host, code } = await createEvent(h, 3);
+    const a = await register(h, code);
+    const b = await register(h, code, { teamName: 'Neon Ninjas' });
+    const pinA = a.r.body.recoveryPin as string, pinB = b.r.body.recoveryPin as string;
+    expect(pinA).toMatch(/^\d{6}$/);
+    expect(pinB).not.toBe(pinA);
+    await addSelfie(a.c, code);
+    // the team sees its own PIN; the host sees every team's PIN; memories never carry it
+    const profile = (await a.c.json(`/api/events/${code}/team`)).body;
+    expect(profile.recoveryPin).toBe(pinA);
+    const ov = (await host.json(`/api/events/${code}/host/overview`)).body;
+    expect(ov.teams.filter((t: any) => t.joined_at).map((t: any) => t.recovery_pin).sort()).toEqual([pinA, pinB].sort());
+    expect((await h.client().json(`/api/memories/${profile.memoryKey}`)).body.team.recoveryPin).toBeUndefined();
+    expect(JSON.stringify((await h.client().json(`/api/events/${code}/state`)).body)).not.toContain(pinA);
+
+    // mid-game: the phone dies, the team rejoins on another phone and keeps its upload
+    await act(host, code, 'spin1');
+    await skipPreview(h);
+    expect((await a.c.json(`/api/events/${code}/submit`, { method: 'POST', body: await submitForm(await webp('#ff0000')) })).status).toBe(200);
+    const newPhone = h.client();
+    expect((await newPhone.json(`/api/events/${code}/rejoin`, { method: 'POST', json: { recoveryPin: `${pinA.slice(0, 3)} ${pinA.slice(3)}` } })).body)
+      .toMatchObject({ name: 'Pixel Pirates', teamNo: 1 });
+    const me = (await newPhone.json(`/api/events/${code}/state`)).body.me;
+    expect(me).toMatchObject({ name: 'Pixel Pirates', hasSelfie: true });
+    expect(me.current).not.toBeNull();
+    // the old phone stays logged in too; team number + recovery PIN also works on the old login
+    expect((await a.c.json(`/api/events/${code}/state`)).body.me.name).toBe('Pixel Pirates');
+    expect((await h.client().json(`/api/events/${code}/join`, { method: 'POST', json: { teamNo: 1, pin: pinA } })).status).toBe(200);
+    // a recovery PIN only works in its own game
+    const other = await host.json('/api/host/start', { method: 'POST', json: { name: 'Other game', teams: 1 } });
+    expect((await h.client().json(`/api/events/${other.body.code}/rejoin`, { method: 'POST', json: { recoveryPin: pinA } })).status).toBe(401);
+  });
+
+  it('wrong PINs are refused, and guessing is blocked after 30 tries from one network', async () => {
+    const h = await makeHarness();
+    const { code } = await createEvent(h, 2);
+    const a = await register(h, code);
+    const pin = a.r.body.recoveryPin as string;
+    const wrong = pin === '111112' ? '111113' : '111112';
+    const guesser = h.client();
+    const tryPin = (p: string, ip = '203.0.113.7') => guesser.json(`/api/events/${code}/rejoin`, { method: 'POST', headers: { 'cf-connecting-ip': ip }, json: { recoveryPin: p } });
+    expect((await tryPin(wrong)).status).toBe(401);
+    expect((await tryPin('12')).status).toBe(401);
+    for (let i = 0; i < 28; i++) await tryPin(wrong);
+    expect((await tryPin(pin)).status).toBe(429); // even the right PIN waits once the address is blocked
+    expect((await tryPin(pin, '198.51.100.9')).status).toBe(200); // other networks are unaffected
   });
 });
 
@@ -136,7 +188,7 @@ describe('memories after the final standings', () => {
     const h = await makeHarness();
     const { host, code } = await createEvent(h, 2, 'Prompt to Pixel');
     const a = await register(h, code);
-    const b = await register(h, code, { teamName: 'Neon Ninjas', pin: '5937' });
+    const b = await register(h, code, { teamName: 'Neon Ninjas' });
     const fd = new FormData();
     fd.set('photo', new Blob([await webp('#33aa77', 320, 240)], { type: 'image/webp' }), 'selfie.webp');
     await a.c.json(`/api/events/${code}/selfie`, { method: 'POST', body: fd });

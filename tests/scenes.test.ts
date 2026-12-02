@@ -34,7 +34,7 @@ describe("the host's Round 1 photos", () => {
     expect((await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: b.fd })).body.title).toBe('Office party');
     // only the host can manage them
     const team = h.client();
-    await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [], pin: '4826' } });
+    await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [] } });
     await addSelfie(team, code);
     expect((await team.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: (await photoForm('x', '#000')).fd })).status).toBe(401);
     expect((await h.client().json(`/api/events/${code}/host/scenes`)).status).toBe(401);
@@ -81,7 +81,7 @@ describe("the host's Round 1 photos", () => {
     const a = await photoForm('Marina sunrise', '#ff9900');
     await host.json(`/api/events/${code}/host/scenes`, { method: 'POST', body: a.fd });
     const team = h.client();
-    await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [], pin: '4826' } });
+    await team.json(`/api/events/${code}/register-team`, { method: 'POST', json: { teamName: 'Pixel Pirates', leadName: 'Asha K', members: [] } });
     await addSelfie(team, code);
     await h.db.query(`UPDATE host_settings SET max_submissions_per_round=3`);
     await act(host, code, 'spin1');

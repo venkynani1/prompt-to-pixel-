@@ -15,7 +15,7 @@ import {
   addBonus, hostScore, removeBonus,
 } from './game';
 import { buildState, idx } from './state';
-import { loadMemories, registerTeamProfile, setSelfie, teamProfile } from './team';
+import { loadMemories, registerTeamProfile, rejoinWithRecoveryPin, setSelfie, teamProfile } from './team';
 import { addLibraryScene, listLibrary, sceneOf, updateLibraryScene } from './scenes';
 import type { ContentType } from './storage';
 import { todayUsage } from './usage';
@@ -203,10 +203,22 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
     if (e.phase === 'final' || e.phase === 'closed') throw new HttpError(409, 'This game has finished');
     const b = await body(c, z.object({
       teamName: z.string().max(64), leadName: z.string().max(80), members: z.array(z.string().max(80)).max(10).default([]),
-      college: z.string().max(120).optional(), pin: z.string().max(8),
+      college: z.string().max(120).optional(),
     }));
     const ctx = c.get('ctx');
     const r = await registerTeamProfile(ctx, e, b);
+    const token = await (await import('./auth')).createSession(ctx, e.id, 'team', r.teamId);
+    c.header('set-cookie', sessionCookie(TEAM_COOKIE, token, secure(c)));
+    return c.json(r);
+  });
+
+  /** Out of the game? Rejoin with the team's 6-digit recovery PIN (any phone, any time during the game). */
+  app.post('/events/:code/rejoin', async (c) => {
+    const e = await eventByCode(c);
+    const b = await body(c, z.object({ recoveryPin: z.string().max(12) }));
+    const ip = c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0].trim() ?? 'unknown';
+    const ctx = c.get('ctx');
+    const r = await rejoinWithRecoveryPin(ctx, e, b.recoveryPin, ip);
     const token = await (await import('./auth')).createSession(ctx, e.id, 'team', r.teamId);
     c.header('set-cookie', sessionCookie(TEAM_COOKIE, token, secure(c)));
     return c.json(r);
@@ -358,7 +370,7 @@ export function createApp(getCtx: (env: any) => AppContext, opts: { adminToken: 
       { text: `SELECT id, round_no, seq, title, bank_item, concepts, spin_at, preview_from, preview_until, deadline_at, revealed_at, locked_model, locked_mode, judge_mode
                FROM round_configs WHERE event_id=$1 AND spin_at IS NOT NULL ORDER BY spin_at DESC`, params: [e.id] },
       { text: `SELECT t.id, t.team_no, t.name, t.named, t.disabled, t.joined_at, c.pin_plain, c.locked_until,
-                 t.lead_name, t.members, t.college, t.selfie_image_id,
+                 t.lead_name, t.members, t.college, t.selfie_image_id, t.recovery_pin,
                  (SELECT count(*)::int FROM auth_sessions a WHERE a.team_id=t.id AND NOT a.revoked AND a.expires_at>now()) AS sessions
                FROM teams t JOIN team_credentials c ON c.team_id=t.id WHERE t.event_id=$1 ORDER BY t.team_no NULLS LAST, t.created_at`, params: [e.id] },
       { text: `SELECT s.id, s.team_id, t.name AS team, s.round_id AS turn_id, r.round_no, s.status, s.flags, s.score_total, s.submitted_at, s.scored_at,

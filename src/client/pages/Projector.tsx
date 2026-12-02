@@ -23,6 +23,8 @@ export function Projector() {
   const now = useFrameNow(offset, live);
   const joinUrl = `${location.origin}/e/${code}`;
   const qr = useQr(joinUrl);
+  const rejoinUrl = `${location.origin}/e/${code}?rejoin=1`;
+  const rejoinQr = useQr(rejoinUrl);
   useEffect(() => { if (round?.roundNo === 1) preloadImages([sceneSrc(round), ...(round.wheel ?? []).map((w) => w.thumb)]); }, [round]);
 
   if (!state) return <div className="p-16"><Notice kind={error ? 'error' : 'info'}>{error ?? 'Connecting…'}</Notice></div>;
@@ -35,7 +37,16 @@ export function Projector() {
     <main className="min-h-screen px-[4vw] py-[3vh] flex flex-col">
       <header className="flex items-center justify-between">
         <Wordmark size="md" />
-        <span className="text-2xl text-muted">{event.name}</span>
+        <div className="flex items-center gap-[1.5vw]">
+          <span className="text-2xl text-muted">{event.name}</span>
+          {/* after the lobby the big join QR is gone: this small code lets a team that dropped out rejoin with its recovery PIN */}
+          {event.phase !== 'lobby' && rejoinQr && (
+            <aside className="flex items-center gap-3 rounded-2xl bg-panel/90 p-2 pl-4" aria-label="Rejoin the game">
+              <p className="text-right text-[clamp(0.75rem,0.95vw,1.05rem)] leading-tight text-muted">Out of the game?<br /><b className="text-paper">Scan + recovery PIN</b></p>
+              <img src={rejoinQr} alt={`QR code to rejoin: ${rejoinUrl}`} className="w-[min(6vw,96px)] rounded-lg" />
+            </aside>
+          )}
+        </div>
       </header>
       <AnimatePresence mode="wait">
         <motion.section key={sceneKey} className="flex-1 flex flex-col justify-center py-[3vh]"

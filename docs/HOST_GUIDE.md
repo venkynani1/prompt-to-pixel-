@@ -10,7 +10,7 @@ Everything happens in your browser. No codes, no tokens.
 ## On the day
 | You click | Big screen | Phones |
 |---|---|---|
-| **Open big screen** (put it on the projector) | QR code + team numbers that light up as teams take them | ONE person per team scans → registers (team name, their name, teammates' names, college, a 4-digit PIN) → gets the next free team number → takes or uploads a **team selfie** → gets the **team event pass** (downloadable). Teammates don't need to log in. The PIN is only for logging back in on another phone |
+| **Open big screen** (put it on the projector) | QR code + team numbers that light up as teams take them | ONE person per team scans → registers (team name, their name, teammates' names, college) → gets the next free team number → takes or uploads a **team selfie** (required) → gets the **team event pass** and a **6-digit recovery PIN**. Teammates don't need to log in |
 | **Start Round 1: spin the wheel** | "Get ready" (3 s) → wheel spins (6 s) → the scene shows for 8 s → hidden → countdown | Same scene + "Memorise it!", then the countdown and **Drop image** |
 | *(automatic)* | Count of teams who dropped an image | Each image is judged by the AI the moment it's dropped |
 | Time runs out (or **End now**) | "The judge is looking" + progress | Their status |
@@ -36,7 +36,7 @@ Scores add up across every spin and every Mystery round. Round 2 breaks ties.
 
 ## If something goes wrong
 - **Needs your attention** appears at the top of the console only when needed: an image that is the original scene itself, two teams with the same file, text aimed at the AI, or a failed judgement → **Approve**, **Reject** or **Retry judging**.
-- A team forgot its PIN → its card in **Teams** → **Forgot PIN?** → tell them the new PIN shown on the card.
+- A team is out of the game (phone died, browser closed, new phone) → they scan the QR again → **Already registered? Rejoin with your recovery PIN** → type the 6 digits. Lost the PIN? It's on their team card in **Teams** — read it out.
 - More teams than numbers → nothing to do: a registering team gets the next number automatically (or **Teams** → set the total → **Add team numbers**).
 - Each team card shows the people in the team and a link to its selfie.
 

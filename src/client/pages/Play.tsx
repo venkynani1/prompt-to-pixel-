@@ -5,7 +5,7 @@ import { MashupReels, SceneImage, sceneSrc, SceneWheel, stageOf, TimeBar, useFra
 import { Countdown, Leaderboard, Notice, ScoreBreakdown, Shell, StatusPill, Wordmark } from '../components/ui';
 import { api, kb, preloadImages, prepareImage, useEventState, type PreparedImage } from '../lib';
 import { MemoriesPanel, useMemories } from '../components/memories';
-import { PassView, TeamSelfie, useTeamProfile } from '../components/pass';
+import { PassView, RecoveryPinFooter, TeamSelfie, useTeamProfile } from '../components/pass';
 
 export function Play() {
   const code = (useParams().code ?? '').toUpperCase();
@@ -146,6 +146,7 @@ export function Play() {
           <Link to={`/e/${code}/gallery`} className="btn btn-ghost">Open the Pixel Gallery</Link>
         </section>
       )}
+      {profile?.recoveryPin && <RecoveryPinFooter pin={profile.recoveryPin} />}
     </Shell>
   );
 }
