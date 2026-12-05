@@ -94,16 +94,19 @@ A huge thank you to everyone who made this experience possible and for investing
 @Vinod Chandran
 @Satyendu Mohanty
 @Krishna Balagurunathan
-@Shyamala Lakshmi Babu
-@Duraisamay
+@ShyamalaLakshmi I
+@Babu Duraiswamy
 @Chellameena A
 @Sudha G
 @Annsen V
-@Gokulakrishnan
+@Gokulakrishnan K
 @Kirit Balasubramaniam
+@Venkatesan Ramadass
+@Nishanth S
 
 @Hexaware Technologies
 @Mavericks 360 from Hexaware
+@Venkatesh Ragipati
 
 Here's to new connections, fresh perspectives, exciting challenges, and endless possibilities! 🚀
 
